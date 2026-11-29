@@ -22,30 +22,49 @@
           </select>
         </div>
         <div>
-          <label for="scope-value" id="scope-label">Solution unique name</label>
-          <input id="scope-value" aria-describedby="scope-hint" required autocomplete="off" maxlength="4096">
-          <small id="scope-hint">Use the unique name shown in Dataverse.</small>
+          <label for="scope-search" id="scope-label">Find a solution</label>
+          <input id="scope-search" type="search" aria-describedby="scope-hint" autocomplete="off" disabled>
+          <small id="scope-hint" role="status"></small>
+          <div id="scope-options" role="group" aria-labelledby="scope-label" hidden></div>
+          <ul id="scope-selected" aria-label="Selected items" hidden></ul>
         </div>
         <div class="actions">
           <button id="generate" type="submit" disabled>Generate preview</button>
+          <button id="copy-cli" type="button" disabled>Copy CLI command</button>
           <button id="cancel" type="button" hidden>Cancel</button>
         </div>
       </form>
-      <p id="status" role="status" aria-live="polite"></p>
-      <section id="preview" aria-labelledby="preview-title" hidden>
-        <h2 id="preview-title">Declaration preview</h2>
-        <label for="file">Generated file</label>
-        <select id="file"></select>
-        <p id="symbol"></p>
-        <ul id="diagnostics" hidden></ul>
-        <pre tabindex="0"><code id="code"></code></pre>
-        <div class="actions">
-          <button id="save-file" type="button">Save declaration</button>
-          <button id="save-archive" type="button">Save all declarations as ZIP</button>
-          <button id="save-snapshot" type="button">Save snapshot</button>
+      <div class="workspace">
+        <p id="status" role="status" aria-live="polite"></p>
+        <section id="preview" aria-labelledby="preview-title" hidden>
+          <h2 id="preview-title">Generated declarations</h2>
+          <div class="actions output-actions">
+            <button id="save-selected" class="primary" type="button" disabled>Save selected to folder</button>
+            <button id="view-log" type="button">View log</button>
+            <button id="save-archive" type="button">Save all declarations as ZIP</button>
+            <button id="save-snapshot" type="button">Save snapshot</button>
+          </div>
+          <p id="selection-count" role="status"></p>
+          <div class="declaration-table" tabindex="0" role="region" aria-label="Generated declarations">
+            <table aria-labelledby="preview-title">
+              <thead><tr>
+                <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all declarations"></th>
+                <th scope="col">File</th><th scope="col">Table</th><th scope="col">Form type</th>
+                <th scope="col">Preview</th>
+              </tr></thead>
+              <tbody id="declaration-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <dialog id="output-dialog" aria-labelledby="output-title">
+        <div class="dialog-heading">
+          <h2 id="output-title"></h2>
+          <button id="close-output" type="button">Close</button>
         </div>
-        <p>Use the snapshot to regenerate the full declaration tree with the CLI.</p>
-      </section>
+        <p id="output-detail" hidden></p>
+        <pre tabindex="0"><code id="output-content"></code></pre>
+      </dialog>
     </main>
   </body>
 </html>

@@ -38,6 +38,19 @@ export function parseSelection(kind: 'solution' | 'entities', value: string): Ex
   return { kind, names: [...new Set(names.map(name => name.toLowerCase()))].sort() };
 }
 
+export function buildCliCommand(url: string, selection: ReturnType<typeof parseSelection>): string {
+  const environment = environmentOrigin(url);
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(environment)) {
+    throw new Error('The assigned connection URL cannot be used in a CLI command.');
+  }
+  const option = selection.kind === 'solution' ? '--solution' : '--entities';
+  const names = selection.kind === 'solution' ? [selection.name] : selection.names;
+  if (names.length === 0 || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
+    throw new Error('Select a valid solution or table scope.');
+  }
+  return `xrmtypesgen generate --url ${environment} --auth azure-cli ${option} "${names.join(',')}" --out types`;
+}
+
 const property = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
@@ -72,6 +85,36 @@ function withDeadline<T>(request: () => Promise<T>, signal: AbortSignal): Promis
     signal.addEventListener('abort', abort, { once: true });
     void Promise.resolve().then(request).then(value => { cleanup(); resolve(value); }, fail);
   });
+}
+
+export type LookupOption = { name: string; label: string };
+export type LookupKind = 'solution' | 'entities';
+
+export async function loadLookupOptions(
+  kind: LookupKind,
+  host: { query(xml: string): Promise<QueryResult>; tables(): Promise<QueryResult> },
+  signal: AbortSignal,
+): Promise<LookupOption[]> {
+  const options = new Map<string, LookupOption>();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const result = await withDeadline(() => kind === 'solution' ? host.query(
+      `<fetch count="${PAGE_SIZE}" page="${page}"><entity name="solution"><attribute name="uniquename"/><attribute name="friendlyname"/><order attribute="solutionid"/></entity></fetch>`,
+    ) : host.tables(), signal);
+    const rows = items(result);
+    const previousCount = options.size;
+    for (const row of rows) {
+      const name = property(row, kind === 'solution' ? 'uniquename' : 'LogicalName');
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/i.test(name)) continue;
+      const displayName = kind === 'solution' ? property(row, 'friendlyname') :
+        property(property(property(row, 'DisplayName'), 'UserLocalizedLabel'), 'Label');
+      options.set(name, { name, label: typeof displayName === 'string' && displayName.trim() ? displayName : name });
+    }
+    if (kind === 'entities' || rows.length < PAGE_SIZE) {
+      return [...options.values()].sort((a, b) => a.label.localeCompare(b.label) || a.name.localeCompare(b.name));
+    }
+    if (options.size === previousCount) throw new Error('Dataverse repeated a solution lookup page.');
+  }
+  throw new Error('The solution lookup exceeded its page limit.');
 }
 
 function retryDelay(error: unknown, attempt: number): number | undefined {

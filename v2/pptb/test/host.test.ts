@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot } from '../../core';
 import { declarationArchive } from '../src/archive';
-import { collectMetadata, parseSelection } from '../src/host';
+import { tokenizeDeclaration } from '../src/declaration-highlight';
+import { saveDeclarationsToFolder } from '../src/folder-export';
+import { buildCliCommand, collectMetadata, loadLookupOptions, parseSelection } from '../src/host';
 import type { Host } from '../src/host';
 
 const connection = { id: 'host-test', url: 'https://test.crm.dynamics.com/', name: 'Sandbox', environment: 'Dev' };
@@ -15,6 +17,70 @@ const continuation = `<cookie pagenumber="2" pagingcookie="${encodeURIComponent(
 const signal = () => new AbortController().signal;
 const progress = () => {};
 const tableMetadata: Host['tableMetadata'] = async table => ({ ObjectTypeCode: table === 'contact' ? 2 : 1 });
+
+test('declaration highlighting preserves source and treats markup and comment markers in names as text', () => {
+  const literal = JSON.stringify('name" <tag> // label');
+  const source = `// Generated\ndeclare namespace Xrm { type Form = { get(name: ${literal}): string }; }\n`;
+  const tokens = tokenizeDeclaration(source);
+  assert.equal(tokens.map(token => token.text).join(''), source);
+  assert.deepEqual(tokens.filter(token => token.kind === 'comment').map(token => token.text), ['// Generated']);
+  assert.deepEqual(tokens.filter(token => token.kind === 'string').map(token => token.text), [literal]);
+  assert(tokens.some(token => token.kind === 'keyword' && token.text === 'declare'));
+  assert(tokens.some(token => token.kind === 'type' && token.text === 'Xrm'));
+});
+
+test('copies a portable CLI command for the current solution or table scope', () => {
+  const prefix = 'xrmtypesgen generate --url https://test.crm.dynamics.com --auth azure-cli';
+  assert.equal(buildCliCommand(connection.url, parseSelection('solution', 'MySolution')),
+    `${prefix} --solution "MySolution" --out types`);
+  assert.equal(buildCliCommand(connection.url, parseSelection('entities', 'contact, account')),
+    `${prefix} --entities "account,contact" --out types`);
+  assert.throws(() => buildCliCommand('https://test&more.example.com', selection), /cannot be used/);
+});
+
+test('folder export preserves selected declaration paths and checks conflicts before writing', async () => {
+  const files = ['Account', 'Information'].map(name => ({
+    path: `Xrm/Forms/account/main/${name}.d.ts`, content: `// ${name}`, symbol: name, formId: name,
+  }));
+  const written = new Map<string, string>();
+  const directories: string[] = [];
+  const fs = {
+    exists: async (path: string) => written.has(path),
+    createDirectory: async (path: string) => { directories.push(path); },
+    writeText: async (path: string, content: string) => { written.set(path, content); },
+  };
+  await saveDeclarationsToFolder(fs, 'C:\\types\\', [files[1]], () => {});
+  assert.deepEqual([...written], [['C:\\types\\Xrm\\Forms\\account\\main\\Information.d.ts', '// Information']]);
+  assert.deepEqual(directories, ['C:\\types\\Xrm\\Forms\\account\\main']);
+  await assert.rejects(saveDeclarationsToFolder(fs, 'C:\\types', files, () => {}), /already exists/);
+  assert.equal(written.size, 1);
+  await assert.rejects(saveDeclarationsToFolder(fs, '/types', [{ ...files[0], path: 'Xrm/Forms/../main/Account.d.ts' }], () => {}), /Invalid/);
+});
+
+test('loads paged solution options and table display names with logical-name fallbacks', async () => {
+  const requests: string[] = [];
+  const host = {
+    query: async (xml: string) => {
+      requests.push(xml);
+      return { value: requests.length === 1
+        ? Array.from({ length: 250 }, (_, index) => ({ uniquename: `solution_${index}` }))
+        : [{ uniquename: 'my_solution', friendlyname: 'My Solution' }] };
+    },
+    tables: async () => ({ value: [
+      { LogicalName: 'contact', DisplayName: { UserLocalizedLabel: { Label: 'Contact' } } },
+      { LogicalName: 'custom_licence' },
+    ] }),
+  };
+  const solutions = await loadLookupOptions('solution', host, signal());
+  assert.equal(requests.length, 2);
+  assert.match(requests[1], /page="2"/);
+  assert.equal(solutions.length, 251);
+  assert.deepEqual(solutions[0], { name: 'my_solution', label: 'My Solution' });
+  assert.deepEqual(await loadLookupOptions('entities', host, signal()), [
+    { name: 'contact', label: 'Contact' },
+    { name: 'custom_licence', label: 'custom_licence' },
+  ]);
+});
 
 test('validates and canonicalizes table selections', () => {
   assert.deepEqual(parseSelection('entities', 'contact, account, ACCOUNT'), { kind: 'entities', names: ['account', 'contact'] });
