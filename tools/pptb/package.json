@@ -28,7 +28,8 @@
     "typescript"
   ],
   "files": [
-    "dist/"
+    "dist/",
+    "CONTRIBUTING.md"
   ],
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
