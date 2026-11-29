@@ -1,27 +1,62 @@
 # Form TypeScript Generator
 
-Generate `@types/xrm` declarations for Dataverse Main and Quick Create forms through Power Platform ToolBox. The tool uses the same generator and snapshot format as the `xrmtypesgen` CLI.
+Generate TypeScript declarations for Dataverse **Main** and **Quick Create** forms in Power Platform ToolBox. The declarations extend `@types/xrm` so form scripts can use typed attributes, controls, tabs, and sections. The tool shares its generator and snapshot format with the `xrmtypesgen` CLI.
 
-## Development preview
+## Install and connect
 
-Run `npm ci`, `npm run build`, and `npm run validate:local` in this folder. Load the tool folder in Power Platform ToolBox Desktop's developer mode to test unpublished changes. Test the VS Code host after the preview is available from the PPTB Marketplace. Run `npm run validate` after the linked README is publicly accessible to include URL checks. [Debugging in the VS Code extension](https://docs.powerplatformtoolbox.com/tool-development/debugging/vscode)
+1. In Power Platform ToolBox Desktop, search the Marketplace for **Form TypeScript Generator** and install it.
+2. Open the tool and assign one Dataverse connection with permission to read form and column metadata.
 
-1. Open the tool with one Dataverse connection assigned.
-2. Search by display or logical name. Select one solution or select multiple tables, then generate a preview. Use **Copy CLI command** to run the same scope with the v2 `xrmtypesgen` executable and your `az login` session. The command writes to `types` relative to your terminal's current directory.
-3. Use the declaration grid to preview a file, review the generation log, or select files to save to a folder. Folder export preserves the `Xrm/Forms/...` tree and checks for existing declarations before writing. You can also save the complete tree as a ZIP or save a JSON snapshot to reproduce it with the CLI.
+PPTB Desktop 1.2.7 or later is required. [PPTB installation guide](https://docs.powerplatformtoolbox.com/tool-installation)
+
+## Generate and export
+
+1. Choose **Solution** to select one solution or **Tables** to select one or more tables. Search by display name or by the solution unique name or table logical name.
+2. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery.
+3. Select **Preview** on a declaration row to inspect its TypeScript. Select **View log** to see generation progress and warnings.
+4. Check the declarations you want and select **Save selected to folder**. This preserves the `Xrm/Forms/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all declarations as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
+
+Solution scope includes Main and Quick Create forms listed as components of the selected solution. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
+
+## Screenshots
+
+Select generated declarations in the grid and export them to a folder.
+
+![PPTB declaration grid with Account and Contact selected as the generation scope and one declaration selected for export](https://raw.githubusercontent.com/OliverFlint/XrmTypesGen/main/tools/pptb/screenshots/generated.png)
+
+Open a declaration to inspect the syntax-highlighted TypeScript.
+
+![Syntax-highlighted Account.d.ts preview showing typed attributes in PPTB Desktop](https://raw.githubusercontent.com/OliverFlint/XrmTypesGen/main/tools/pptb/screenshots/preview.png)
+
+## Use the CLI
+
+Save a snapshot from the preview, then install the CLI preview in your project and replay the snapshot. The CLI requires Node.js 22 or newer.
 
 ```sh
+npm install --save-dev xrmtypesgen@next @types/xrm
 npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
 ```
 
+For live generation, use **Copy CLI command** after selecting a scope. The copied command includes the environment URL and selected solution or tables. It uses `--auth azure-cli` and writes to `types` relative to the terminal’s current directory. Sign in with `az login` and prefix the copied command with `npx` if you installed the CLI as a project dependency. [CLI authentication examples](https://github.com/OliverFlint/XrmTypesGen/tree/main/examples/contact)
+
 ## What this tool changes
 
-The tool reads published form and column metadata through the connection assigned by PPTB. It writes selected declarations, a ZIP archive, or a snapshot only after you choose a local destination. Snapshots contain form and column identifiers and the Dataverse environment URL. Keep them where you would store other environment metadata. The tool has no telemetry or publisher-controlled service.
+- Reads published form and column metadata through the assigned PPTB connection. Dataverse access is read-only.
+- Writes local declarations, a ZIP archive, or a JSON snapshot when you choose a destination. Snapshots include the Dataverse environment URL and form and column identifiers. Store them with your other environment metadata.
+- Copies the CLI command to your clipboard when requested. The command contains the scope and environment URL. The tool sends no telemetry and uses no publisher-controlled service.
 
-## Credits
+## Support and source
 
-This tool shares its implementation with [XrmTypesGen](https://github.com/OliverFlint/XrmTypesGen) by Oliver Flint under the MIT License.
+Report issues with the PPTB version, tool version, and relevant generation log entries. Remove organization-specific metadata before sharing a log or snapshot. [GitHub issues](https://github.com/OliverFlint/XrmTypesGen/issues)
+
+## Contributing
+
+The contribution guide covers local development, testing changes in PPTB Desktop, and submitting a pull request. [Contribution guide](https://github.com/OliverFlint/XrmTypesGen/blob/main/tools/pptb/CONTRIBUTING.md)
+
+## License
+
+Form TypeScript Generator shares its implementation with XrmTypesGen by Oliver Flint. The tool and shared generator are licensed under MIT. [MIT license](https://github.com/OliverFlint/XrmTypesGen/blob/main/tools/pptb/LICENSE) · [Source repository](https://github.com/OliverFlint/XrmTypesGen)
 
 ## AI Assistance
 
-AI assisted the initial tool implementation and tests. A maintainer should complete the real-host test and review gates before submitting a release.
+AI assisted the implementation, tests, and documentation. The maintainer tested the Desktop workflow against a Dataverse development environment.

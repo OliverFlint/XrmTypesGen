@@ -2,6 +2,12 @@
 
 Build v2 on a dedicated branch in this repository. Use the existing tests and sample declarations to establish consumer behavior, then build a shared generator used by the existing CLI package and a separate PPTB tool package. Keep v1 available during preview so teams can compare generated output and roll back by pinning their previous npm version.
 
+## Preview status
+
+- The CLI preview is published as `xrmtypesgen@next` (`2.0.0-beta.2`) with Node 22 or newer. The `latest` tag points to v1. [npm package](https://www.npmjs.com/package/xrmtypesgen)
+- Live CLI generation with Azure CLI sign-in matched the PPTB form IDs and declaration bytes for a standard table, a custom table, and a solution. Direct device-code and client-secret authentication, a fresh Azure CLI sign-in, and `--all` remain to be verified live.
+- Before promoting the CLI to `latest`, record a representative v1 migration and document the tested TypeScript and `@types/xrm` versions.
+
 ## Delivery milestones
 
 | Milestone | Work | Acceptance criteria |
@@ -14,6 +20,8 @@ Build v2 on a dedicated branch in this repository. Use the existing tests and sa
 Land the offline slice first. Run the Dataverse layout and authentication spikes as soon as an environment is available, since either can change the adapter or the documented sign-in flow. Use credential-free tests in pull requests and run sandbox smoke checks separately. Keep fixtures small enough to review alongside expected declarations.
 
 ## PPTB delivery track
+
+The PPTB Desktop smoke test passed on `58c2456` per the maintainer. It covered the solution and table pickers, declaration grid, syntax preview, generation log, folder export and **Copy CLI command**. Prepare the marketplace preview next. VS Code host testing follows the preview listing.
 
 | When | Work and exit criteria |
 | --- | --- |
@@ -36,16 +44,16 @@ See the [PPTB integration plan](pptb-integration.md) for the host API choices, e
 | v1 usage | Proposed v2 migration |
 | --- | --- |
 | Flags on the root command | Add `generate`. Use `--tenant`, `--client-id` and `--out` in place of `--tenent`, `--clientid` and `--output`. Supply a tenant ID or verified domain and an explicit application ID. |
-| `--username` and `--password` | Configure a public client and use device-code sign-in for interactive sessions. Verify that it is permitted by tenant policy. |
+| `--username` and `--password` | For interactive use, run `az login` and select `--auth azure-cli`. For direct device-code sign-in, configure a public client and verify tenant policy permits it. |
 | `--secret` on the command line | Select `--auth client-secret` and supply `XRM_CLIENT_SECRET` from the CI environment or secret store. Set up the Dataverse application user and verify its access on the chosen selector. |
 | Implicit environment-wide generation or both filters | Pass `--all` for environment-wide generation. Choose one of `--solution` or `--entities` for a narrower run. |
 | Existing generated folder | Generate into a new folder, compare file paths and `Form` symbols, and update renamed or newly null-checked call sites. Compile the consumer against the v2 directory with the v1 directory excluded. Switch the configured output once the consumer passes. Preserve the v2 manifest with its managed files. |
 
-### Decisions to confirm before preview
+### Decisions to confirm before the stable release
 
 | Decision | Proposed default and evidence needed |
 | --- | --- |
 | Form layout source | Start with `formjson`. Use `formxml` if the sandbox comparison shows it better represents the supported names and layout. Capture sanitized examples for the chosen parser. |
-| Tenant policies | Ship device code and client credentials if both pass sandbox checks. If target tenants block device code, evaluate a browser-based interactive flow before promising interactive support for them. |
+| Tenant policies | Azure CLI authentication passed with an existing sign-in. Verify direct device-code and client-secret authentication with dedicated sandbox app registrations. |
 | Solution coverage | Begin with System Form component membership. Verify include-all behavior in Dataverse and document the observed boundary, including any forms that require explicit inclusion. |
 | Typed nullability and supported type packages | Lock the behavior using runtime observations and compiler inference tests against the supported compiler and `@types/xrm` matrix. Document any call sites that need a null check or a different control name. |
