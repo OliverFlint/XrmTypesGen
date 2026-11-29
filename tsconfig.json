@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
-    "rootDir": ".",
+    "rootDir": "src",
     "outDir": "dist",
     "strict": true,
     "esModuleInterop": true,
@@ -10,5 +10,5 @@
     "types": ["node"],
     "noEmitOnError": true
   },
-  "include": ["v2/core/**/*.ts", "v2/cli/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

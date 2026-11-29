@@ -31,14 +31,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: v2/pptb
+        working-directory: tools/pptb
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: v2/pptb/package-lock.json
+          cache-dependency-path: tools/pptb/package-lock.json
       - run: npm ci
       - run: npm run build
       - run: npm test

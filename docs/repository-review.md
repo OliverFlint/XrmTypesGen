@@ -2,12 +2,12 @@
 
 Reviewed local `main` at `33c4e62`. The package declares version `1.0.9`.
 
-## What the repository does today
+## How v1 worked
 
-1. [`src/index.ts`](../src/index.ts) parses CLI arguments, signs in via ADAL, and selects forms by solution, by a comma-separated list of tables, or across the environment. A solution takes precedence when both selectors are set. The queries target Main and Quick Create forms without filtering by activation state.
-2. [`src/queries.ts`](../src/queries.ts) queries Dataverse Web API `v9.2` for form JSON and table attribute metadata. The CLI preloads one metadata response per table into `./scratch`, then retrieves it again for each form.
-3. [`src/renderer.ts`](../src/renderer.ts), [`src/template.hbs`](../src/template.hbs), and [`src/fieldtypes.ts`](../src/fieldtypes.ts) walk the form body and map fields to `@types/xrm`. The generated declarations add typed lookups for attributes, controls, tabs and sections while retaining the Xrm API surface.
-4. The CLI writes one `.d.ts` per form under `types/Xrm/Forms/<table>/<main|quickcreate>/` by default. [`sample/src/contact.ts`](../sample/src/contact.ts) demonstrates the consumer contract with an event context, a grid, a string attribute, and a nested control.
+1. [`src/index.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/src/index.ts) parses CLI arguments, signs in via ADAL, and selects forms by solution, by a comma-separated list of tables, or across the environment. A solution takes precedence when both selectors are set. The queries target Main and Quick Create forms without filtering by activation state.
+2. [`src/queries.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/src/queries.ts) queries Dataverse Web API `v9.2` for form JSON and table attribute metadata. The CLI preloads one metadata response per table into `./scratch`, then retrieves it again for each form.
+3. [`src/renderer.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/src/renderer.ts), [`src/template.hbs`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/src/template.hbs), and [`src/fieldtypes.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/src/fieldtypes.ts) walk the form body and map fields to `@types/xrm`. The generated declarations add typed lookups for attributes, controls, tabs and sections while retaining the Xrm API surface.
+4. The CLI writes one `.d.ts` per form under `types/Xrm/Forms/<table>/<main|quickcreate>/` by default. [`sample/src/contact.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/sample/src/contact.ts) demonstrates the consumer contract with an event context, a grid, a string attribute, and a nested control.
 
 ## Findings
 
@@ -22,7 +22,7 @@ Reviewed local `main` at `33c4e62`. The package declares version `1.0.9`.
 
 ## Baseline checks
 
-Local checks used Windows PowerShell, Node `22.21.1`, npm `10.9.4`, and the checked-in lockfiles. These results describe this checkout. The review used local fixtures and stubs for Dataverse behavior.
+Local checks used Windows PowerShell, Node `22.21.1`, npm `10.9.4`, and the checked-in lockfiles. These results describe the v1 checkout. The review used local fixtures and stubs for Dataverse behavior.
 
 | Check | Observed result |
 | --- | --- |
@@ -30,4 +30,4 @@ Local checks used Windows PowerShell, Node `22.21.1`, npm `10.9.4`, and the chec
 | `node node_modules/jest/bin/jest.js --coverage --maxWorkers=4` | 4 suites, 50 tests and 2 snapshots passed. Coverage recorded 0% for `src/index.ts`. |
 | `node node_modules/typescript/bin/tsc --noEmit` | Generator source compiled. |
 | `node sample/node_modules/typescript/bin/tsc -p sample --noEmit` | Sample compiled with its existing `skipLibCheck: true`. |
-| `node sample/node_modules/typescript/bin/tsc -p sample --noEmit --skipLibCheck false` | Four `TS2300` duplicate identifier errors in [`account/main/Information.d.ts`](../sample/types/Xrm/Forms/account/main/Information.d.ts#L1655). |
+| `node sample/node_modules/typescript/bin/tsc -p sample --noEmit --skipLibCheck false` | Four `TS2300` duplicate identifier errors in [`account/main/Information.d.ts`](https://github.com/OliverFlint/XrmTypesGen/blob/33c4e62872c63b1e096e2a11372c76addb472371/sample/types/Xrm/Forms/account/main/Information.d.ts#L1655). |

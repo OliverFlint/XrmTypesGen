@@ -12,23 +12,25 @@ Use Node.js 24 or newer.
 npm ci
 npm test
 npm run smoke:pack
-node dist/v2/cli/index.js --help
+node dist/cli/index.js --help
 ```
 
-The PPTB package has a separate build under [`v2/pptb`](v2/pptb). Run `npm ci`, `npm run build` and `npm test` in that directory. Its [integration plan](docs/pptb-integration.md) describes the metadata connection, export workflow and release checks.
+The PPTB package has a separate build under [`tools/pptb`](tools/pptb). Run `npm ci`, `npm run build` and `npm test` in that directory. Its [integration plan](docs/pptb-integration.md) describes the metadata connection, export workflow and release checks.
+
+The [Contact example](examples/contact) shows how to generate and type-check declarations using a local snapshot.
 
 ## Generate declarations
 
 ```sh
-node dist/v2/cli/index.js generate --snapshot-in forms.snapshot.json --out types
-node dist/v2/cli/index.js generate --snapshot-in forms.snapshot.json --out types --check
+node dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types
+node dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types --check
 ```
 
 The snapshot workflow runs offline. For interactive live generation, sign in with Azure CLI and use `--auth azure-cli` to reuse that session. Select a solution by unique name, one or more tables by logical name, or `--all`. [Azure CLI interactive sign-in](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively)
 
 ```sh
 az login --allow-no-subscriptions
-node dist/v2/cli/index.js generate --url https://example.crm.dynamics.com --auth azure-cli --entities account --out types
+node dist/cli/index.js generate --url https://example.crm.dynamics.com --auth azure-cli --entities account --out types
 ```
 
 For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and select that tenant with `--tenant` when running XrmTypesGen if needed. For direct device-code sign-in, provide an Entra tenant and a public-client app registration with Dataverse delegated permission. In CI, select `--auth client-secret`, inject `XRM_CLIENT_SECRET` through the job's secret store and configure the Dataverse application user. [CLI design](docs/v2-design.md#cli-contract)

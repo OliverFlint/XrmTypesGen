@@ -9,14 +9,14 @@
     "Power Platform"
   ],
   "type": "commonjs",
-  "bin": "dist/v2/cli/index.js",
+  "bin": "dist/cli/index.js",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test \"dist/v2/**/*.test.js\"",
-    "smoke:pack": "node v2/test/pack-smoke.cjs",
+    "test": "npm run build && node --test \"dist/cli/**/*.test.js\" \"dist/core/**/*.test.js\"",
+    "smoke:pack": "node test/pack-smoke.cjs",
     "prepack": "npm run build"
   },
   "repository": {
@@ -35,8 +35,8 @@
     "typescript": "~5.9.3"
   },
   "files": [
-    "dist/v2/cli/**/*.js",
-    "dist/v2/core/**/*.js",
+    "dist/cli/**/*.js",
+    "dist/core/**/*.js",
     "!**/*.test.js"
   ]
 }
