@@ -1,0 +1,251 @@
+import type { Selection, Source } from '../../../src/core';
+
+type QueryResult = { value: unknown[] };
+type Connection = { id: string; url: string; name: string; environment: string };
+
+export interface Host {
+  getConnection(): Promise<Connection | null>;
+  tableMetadata(table: string): Promise<unknown>;
+  query(fetchXml: string): Promise<QueryResult>;
+  attributes(table: string): Promise<QueryResult>;
+}
+
+const PAGE_SIZE = 250;
+const MAX_PAGES = 100;
+const REQUEST_TIMEOUT = 30_000;
+
+export const environmentOrigin = (value: string) => {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('The assigned connection must use a valid HTTPS Dataverse URL.');
+  }
+  return url.origin;
+};
+
+const xml = (value: string) => value.replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+})[character]!);
+
+export function parseSelection(kind: 'solution' | 'entities', value: string): Exclude<Selection, { kind: 'all' }> {
+  const names = value.split(',').map(name => name.trim()).filter(Boolean);
+  if (!names.length || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
+    throw new Error('Enter valid Dataverse unique or logical names, using letters, numbers and underscores.');
+  }
+  if (kind === 'solution') {
+    if (names.length !== 1) throw new Error('Choose one solution by its unique name.');
+    return { kind, name: names[0] };
+  }
+  return { kind, names: [...new Set(names.map(name => name.toLowerCase()))].sort() };
+}
+
+export function buildCliCommand(url: string, selection: ReturnType<typeof parseSelection>): string {
+  const environment = environmentOrigin(url);
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(environment)) {
+    throw new Error('The assigned connection URL cannot be used in a CLI command.');
+  }
+  const option = selection.kind === 'solution' ? '--solution' : '--entities';
+  const names = selection.kind === 'solution' ? [selection.name] : selection.names;
+  if (names.length === 0 || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
+    throw new Error('Select a valid solution or table scope.');
+  }
+  return `xrmtypesgen generate --url ${environment} --auth azure-cli ${option} "${names.join(',')}" --out types`;
+}
+
+const property = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
+function items(result: unknown): unknown[] {
+  const rows = property(result, 'value');
+  if (!Array.isArray(rows)) throw new Error('The host returned an invalid Dataverse response.');
+  return rows;
+}
+
+function nextCookie(annotation: string, nextPage: number): string {
+  // The Web API wraps a twice-encoded paging cookie in an XML attribute.
+  const pageMatch = /\bpagenumber=["'](\d+)["']/.exec(annotation);
+  const cookieMatch = /\bpagingcookie=(["'])(.*?)\1/.exec(annotation);
+  if (Number(pageMatch?.[1]) !== nextPage || !cookieMatch) {
+    throw new Error('Dataverse returned an invalid continuation for the next form page.');
+  }
+  const cookie = decodeURIComponent(decodeURIComponent(cookieMatch[2]));
+  if (!/^<cookie\b/.test(cookie)) throw new Error('Dataverse returned an invalid form paging cookie.');
+  return cookie;
+}
+
+function withDeadline<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+    };
+    const fail = (error: unknown) => { cleanup(); reject(error); };
+    const abort = () => fail(signal.reason);
+    const timeout = setTimeout(() => fail(new Error('The Power Platform ToolBox host did not respond in time.')), REQUEST_TIMEOUT);
+    signal.addEventListener('abort', abort, { once: true });
+    void Promise.resolve().then(request).then(value => { cleanup(); resolve(value); }, fail);
+  });
+}
+
+export type LookupOption = { name: string; label: string };
+export type LookupKind = 'solution' | 'entities';
+
+export async function loadLookupOptions(
+  kind: LookupKind,
+  host: { query(xml: string): Promise<QueryResult>; tables(): Promise<QueryResult> },
+  signal: AbortSignal,
+): Promise<LookupOption[]> {
+  const options = new Map<string, LookupOption>();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const result = await withDeadline(() => kind === 'solution' ? host.query(
+      `<fetch count="${PAGE_SIZE}" page="${page}"><entity name="solution"><attribute name="uniquename"/><attribute name="friendlyname"/><order attribute="solutionid"/></entity></fetch>`,
+    ) : host.tables(), signal);
+    const rows = items(result);
+    const previousCount = options.size;
+    for (const row of rows) {
+      const name = property(row, kind === 'solution' ? 'uniquename' : 'LogicalName');
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/i.test(name)) continue;
+      const displayName = kind === 'solution' ? property(row, 'friendlyname') :
+        property(property(property(row, 'DisplayName'), 'UserLocalizedLabel'), 'Label');
+      options.set(name, { name, label: typeof displayName === 'string' && displayName.trim() ? displayName : name });
+    }
+    if (kind === 'entities' || rows.length < PAGE_SIZE) {
+      return [...options.values()].sort((a, b) => a.label.localeCompare(b.label) || a.name.localeCompare(b.name));
+    }
+    if (options.size === previousCount) throw new Error('Dataverse repeated a solution lookup page.');
+  }
+  throw new Error('The solution lookup exceeded its page limit.');
+}
+
+function retryDelay(error: unknown, attempt: number): number | undefined {
+  const response = property(error, 'response');
+  const status = property(response, 'status') ?? property(error, 'status') ??
+    (error instanceof Error ? Number(/\bstatus(?: code)? (429|502|503|504)\b/i.exec(error.message)?.[1]) : undefined);
+  if (status !== 429 && status !== 502 && status !== 503 && status !== 504) return undefined;
+  const retryAfter = property(property(response, 'headers'), 'retry-after');
+  if (typeof retryAfter === 'string' && /^\d+$/.test(retryAfter)) return Number(retryAfter) * 1_000;
+  return 500 * 2 ** attempt;
+}
+
+export async function collectMetadata(
+  host: Host,
+  connection: Connection,
+  selection: Exclude<Selection, { kind: 'all' }>,
+  signal: AbortSignal,
+  progress: (message: string) => void,
+) {
+  const environment = environmentOrigin(connection.url);
+  const assertConnection = async () => {
+    signal.throwIfAborted();
+    const current = await withDeadline(() => host.getConnection(), signal);
+    signal.throwIfAborted();
+    if (current?.id !== connection.id || environmentOrigin(current.url) !== environment) {
+      throw new Error('The assigned Dataverse connection changed during generation. Generate a new preview.');
+    }
+  };
+  async function checked<T>(request: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      await assertConnection();
+      let response: T;
+      try {
+        response = await withDeadline(request, signal);
+      } catch (error) {
+        const delay = retryDelay(error, attempt);
+        if (attempt >= 2 || delay === undefined || delay > 10_000) throw error;
+        progress('Dataverse is busy. Retrying the metadata request…');
+        await withDeadline(() => new Promise<void>(resolve => setTimeout(resolve, delay)), signal);
+        continue;
+      }
+      await assertConnection();
+      return response;
+    }
+  }
+
+  let scopeFilter = '';
+  let solutionJoin = '';
+  const tablesByCode = new Map<number, string>();
+  if (selection.kind === 'solution') {
+    const result = await checked(() => host.query(
+      `<fetch top="2"><entity name="solution"><attribute name="solutionid"/><filter><condition attribute="uniquename" operator="eq" value="${xml(selection.name)}"/></filter></entity></fetch>`,
+    ));
+    const solutions = items(result);
+    const id = property(solutions[0], 'solutionid');
+    if (!solutions.length) throw new Error(`Solution ${selection.name} was not found.`);
+    if (solutions.length !== 1 || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) {
+      throw new Error('The host returned an invalid solution identity.');
+    }
+    solutionJoin = `<link-entity name="solutioncomponent" from="objectid" to="formid" link-type="exists"><filter><condition attribute="componenttype" operator="eq" value="60"/><condition attribute="solutionid" operator="eq" value="${xml(id)}"/></filter></link-entity>`;
+  } else {
+    for (const table of selection.names) {
+      progress(`Resolving table ${table}…`);
+      const metadata = await checked(() => host.tableMetadata(table));
+      const code = property(metadata, 'ObjectTypeCode');
+      if (typeof code !== 'number' || !Number.isInteger(code) || code < 1 || code > 2_147_483_647 || tablesByCode.has(code)) {
+        throw new Error(`Dataverse returned an invalid or duplicate object type code for ${table}.`);
+      }
+      tablesByCode.set(code, table);
+    }
+    // FetchXML filters EntityName fields using the environment's numeric entity codes.
+    scopeFilter = `<condition attribute="objecttypecode" operator="in">${[...tablesByCode.keys()].map(code => `<value>${code}</value>`).join('')}</condition>`;
+  }
+
+  const forms: unknown[] = [];
+  const seen = new Set<string>();
+  let cookie = '';
+  for (let page = 1; ; page++) {
+    if (page > MAX_PAGES) throw new Error(`The selection exceeded ${MAX_PAGES} form pages. Choose a smaller scope.`);
+    progress(`Reading forms, page ${page}…`);
+    const result = await checked(() => host.query(
+      `<fetch count="${PAGE_SIZE}" page="${page}"${cookie ? ` paging-cookie="${xml(cookie)}"` : ''}><entity name="systemform"><attribute name="formid"/><attribute name="formjson"/><attribute name="name"/><attribute name="objecttypecode"/><attribute name="type"/><order attribute="formid"/><filter><condition attribute="type" operator="in"><value>2</value><value>7</value></condition>${scopeFilter}</filter>${solutionJoin}</entity></fetch>`,
+    ));
+    const pageItems = items(result);
+    if (pageItems.length > PAGE_SIZE) throw new Error('PPTB did not respect the requested Dataverse page size.');
+    for (const form of pageItems) {
+      const id = property(form, 'formid');
+      if (typeof id !== 'string' || seen.has(id.toLowerCase())) throw new Error('Dataverse returned a missing or repeated form ID while paging.');
+      seen.add(id.toLowerCase());
+      const code = property(form, 'objecttypecode');
+      const table = typeof code === 'number' ? tablesByCode.get(code) : undefined;
+      forms.push(table ? { ...(form as Record<string, unknown>), objecttypecode: table } : form);
+    }
+    const more = property(result, '@Microsoft.Dynamics.CRM.morerecords');
+    const continuation = property(result, '@Microsoft.Dynamics.CRM.fetchxmlpagingcookie');
+    if (more === false) break;
+    if (typeof continuation === 'string' && continuation) {
+      cookie = nextCookie(continuation, page + 1);
+      continue;
+    }
+    if (more === true && pageItems.length === 0) {
+      throw new Error('PPTB did not return the continuation needed to finish reading forms. Choose a smaller scope.');
+    }
+    // Some PPTB host versions omit the FetchXML annotations. Simple paging remains
+    // valid within this tool's page limit, which is below Dataverse's 50,000-row limit.
+    if (more === true || pageItems.length === PAGE_SIZE) {
+      cookie = '';
+      continue;
+    }
+    break;
+  }
+  if (!forms.length) throw new Error('No Main or Quick Create forms were found for this selection.');
+
+  const tables = new Set<string>();
+  for (const form of forms) {
+    const table = property(form, 'objecttypecode');
+    if (typeof table !== 'string' || !/^[a-z][a-z0-9_]*$/i.test(table)) {
+      throw new Error('A form has a missing or invalid table logical name.');
+    }
+    tables.add(table);
+  }
+  const attributes: Record<string, unknown[]> = Object.create(null);
+  for (const table of [...tables].sort()) {
+    progress(`Reading columns for ${table}…`);
+    const result = await checked(() => host.attributes(table));
+    if (property(result, '@odata.nextLink')) throw new Error(`PPTB returned incomplete column metadata for ${table}.`);
+    attributes[table] = items(result);
+  }
+  const source: Source = { environment, selection };
+  const diagnostics = selection.kind === 'entities' ? selection.names
+    .filter(table => !tables.has(table))
+    .map(table => `No Main or Quick Create forms were found for ${table}.`) : [];
+  return { source, forms, attributes, diagnostics };
+}

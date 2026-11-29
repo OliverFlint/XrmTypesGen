@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Form TypeScript Generator</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./main.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Form TypeScript Generator</h1>
+        <p id="connection">Checking the assigned Dataverse connection…</p>
+      </header>
+      <form id="scope-form">
+        <div>
+          <label for="scope-type">Scope</label>
+          <select id="scope-type">
+            <option value="solution">Solution</option>
+            <option value="entities">Tables</option>
+          </select>
+        </div>
+        <div>
+          <label for="scope-search" id="scope-label">Find a solution</label>
+          <input id="scope-search" type="search" aria-describedby="scope-hint" autocomplete="off" disabled>
+          <small id="scope-hint" role="status"></small>
+          <div id="scope-options" role="group" aria-labelledby="scope-label" hidden></div>
+          <ul id="scope-selected" aria-label="Selected items" hidden></ul>
+        </div>
+        <div class="actions">
+          <button id="generate" type="submit" disabled>Generate preview</button>
+          <button id="copy-cli" type="button" disabled>Copy CLI command</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+      <div class="workspace">
+        <p id="status" role="status" aria-live="polite"></p>
+        <section id="preview" aria-labelledby="preview-title" hidden>
+          <h2 id="preview-title">Generated declarations</h2>
+          <div class="actions output-actions">
+            <button id="save-selected" class="primary" type="button" disabled>Save selected to folder</button>
+            <button id="view-log" type="button">View log</button>
+            <button id="save-archive" type="button">Save all declarations as ZIP</button>
+            <button id="save-snapshot" type="button">Save snapshot</button>
+          </div>
+          <p id="selection-count" role="status"></p>
+          <div class="declaration-table" tabindex="0" role="region" aria-label="Generated declarations">
+            <table aria-labelledby="preview-title">
+              <thead><tr>
+                <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all declarations"></th>
+                <th scope="col">File</th><th scope="col">Table</th><th scope="col">Form type</th>
+                <th scope="col">Preview</th>
+              </tr></thead>
+              <tbody id="declaration-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <dialog id="output-dialog" aria-labelledby="output-title">
+        <div class="dialog-heading">
+          <h2 id="output-title"></h2>
+          <button id="close-output" type="button">Close</button>
+        </div>
+        <p id="output-detail" hidden></p>
+        <pre tabindex="0"><code id="output-content"></code></pre>
+      </dialog>
+    </main>
+  </body>
+</html>

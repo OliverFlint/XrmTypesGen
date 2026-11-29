@@ -70,7 +70,8 @@ web_modules/
 
 # dotenv environment variables file
 .env
-.env.test
+.env.*
+!.env.example
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -116,3 +117,6 @@ dist
 .pnp.*
 
 .vscode/
+/types/
+/examples/contact/types/
+/tools/pptb/.test-output/
