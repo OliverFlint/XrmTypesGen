@@ -2,7 +2,16 @@
 
 XrmTypesGen generates TypeScript declarations for Dataverse model-driven app forms. The declarations extend `@types/xrm` with typed access to form attributes, controls, tabs and sections. The v2 generator supports Main and Quick Create forms.
 
-The v2 CLI and Power Platform ToolBox integration are under development. See the [v2 proposal](docs/README.md) for the design and [v1 migration plan](docs/implementation-plan.md#upgrade-from-v1) for changes to commands and output.
+The v2 CLI is available as an npm preview under `next`. See the [v2 proposal](docs/README.md) for the design and [v1 migration plan](docs/implementation-plan.md#upgrade-from-v1) for changes to commands and output.
+
+## Install the v2 preview
+
+From your project directory with Node.js 22 or newer:
+
+```sh
+npm install --save-dev xrmtypesgen@next @types/xrm
+npx xrmtypesgen --version
+```
 
 ## Build from source
 
@@ -22,15 +31,15 @@ The [Contact examples](examples/contact) show how to generate and type-check Mai
 ## Generate declarations
 
 ```sh
-node dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types
-node dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types --check
+npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
+npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types --check
 ```
 
 The snapshot workflow runs offline. For interactive live generation, sign in with Azure CLI and use `--auth azure-cli` to reuse that session. Select a solution by unique name, one or more tables by logical name, or `--all`. [Azure CLI interactive sign-in](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively)
 
 ```sh
 az login --allow-no-subscriptions
-node dist/cli/index.js generate --url https://example.crm.dynamics.com --auth azure-cli --entities account --out types
+npx xrmtypesgen generate --url https://example.crm.dynamics.com --auth azure-cli --entities account --out types
 ```
 
 For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and select that tenant with `--tenant` when running XrmTypesGen if needed. For direct device-code sign-in, provide an Entra tenant and a public-client app registration with Dataverse delegated permission. In CI, select `--auth client-secret`, inject `XRM_CLIENT_SECRET` through the job's secret store and configure the Dataverse application user. [CLI design](docs/v2-design.md#cli-contract)

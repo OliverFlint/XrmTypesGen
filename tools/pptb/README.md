@@ -11,6 +11,7 @@ Run `npm ci`, `npm run build`, and `npm run validate:local` in this folder. Load
 3. Use the declaration grid to preview a file, review the generation log, or select files to save to a folder. Folder export preserves the `Xrm/Forms/...` tree and checks for existing declarations before writing. You can also save the complete tree as a ZIP or save a JSON snapshot to reproduce it with the CLI.
 
 ```sh
+npm install --save-dev xrmtypesgen@next @types/xrm
 npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
 ```
 

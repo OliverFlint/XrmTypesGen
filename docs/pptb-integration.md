@@ -37,6 +37,8 @@ The tool reads Dataverse form and attribute metadata through the selected host c
 
 ## Implementation gates
 
+The maintainer confirmed that the PPTB Desktop smoke test passed on `58c2456`, covering scope selection, declaration preview, logs, folder export and CLI command copy. The full package validator passed with the public README. Capture screenshots of the running Desktop tool and prepare the marketplace submission. VS Code host checks follow the listing.
+
 | Gate | Evidence required |
 | --- | --- |
 | Host prototype | In PPTB Desktop, use a sandbox connection to fetch published forms and attribute metadata, force multiple pages, and test text and binary exports. Confirm connection-change behavior and error details. |
