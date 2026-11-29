@@ -1,117 +1,51 @@
-[![Build](https://github.com/OliverFlint/XrmTypesGen/actions/workflows/build.yml/badge.svg)](https://github.com/OliverFlint/XrmTypesGen/actions/workflows/build.yml)
-[![Tests](https://github.com/OliverFlint/XrmTypesGen/actions/workflows/tests.yml/badge.svg)](https://github.com/OliverFlint/XrmTypesGen/actions/workflows/tests.yml)
-[![npm](https://img.shields.io/npm/v/xrmtypesgen?logo=npm)](https://www.npmjs.com/package/xrmtypesgen)
-[![Coveralls](https://img.shields.io/coveralls/github/OliverFlint/XrmTypesGen?logo=coveralls&style=flat-square)](https://coveralls.io/github/OliverFlint/XrmTypesGen)
-[![GitHub issues](https://img.shields.io/github/issues/OliverFlint/XrmTypesGen?logo=github&style=flat-square)](https://github.com/OliverFlint/XrmTypesGen/issues)
-[![GitHub forks](https://img.shields.io/github/forks/OliverFlint/XrmTypesGen?logo=github&style=flat-square)](https://github.com/OliverFlint/XrmTypesGen/network)
-[![GitHub stars](https://img.shields.io/github/stars/OliverFlint/XrmTypesGen?logo=github&style=flat-square)](https://github.com/OliverFlint/XrmTypesGen/stargazers)
-[![GitHub license](https://img.shields.io/github/license/OliverFlint/XrmTypesGen?logo=github&style=flat-square)](https://github.com/OliverFlint/XrmTypesGen/blob/main/LICENSE)
-![GitHub top language](https://img.shields.io/github/languages/top/oliverflint/xrmtypesgen?logo=github&style=flat-square)
-
 # XrmTypesGen
 
-A Typescript Type Declaration Generator for Dynamics 365. Inspired by the [@types/xrm](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/xrm) and [XrmDefinitelyTyped](https://github.com/delegateas/XrmDefinitelyTyped).
+XrmTypesGen generates TypeScript declarations for Dataverse model-driven app forms. The declarations extend `@types/xrm` with typed access to form attributes, controls, tabs and sections. The v2 generator supports Main and Quick Create forms.
 
-## Usage
+The v2 CLI and Power Platform ToolBox integration are under development. See the [v2 proposal](docs/README.md) for the design and [v1 migration plan](docs/implementation-plan.md#upgrade-from-v1) for changes to commands and output.
 
-### Generate your types
+## Build from source
 
-#### **Install the npm package:**
+Use Node.js 24 or newer.
 
-```
-npm install xrmtypesgen -g
-```
-
-#### **If you wish to install the package locally use the following:**
-
-```
-npm install xrmtypesgen --save-dev
+```sh
+npm ci
+npm test
+npm run smoke:pack
+node dist/v2/cli/index.js --help
 ```
 
-and run via npx:
+The PPTB package has a separate build under [`v2/pptb`](v2/pptb). Run `npm ci`, `npm run build` and `npm test` in that directory. Its [integration plan](docs/pptb-integration.md) describes the metadata connection, export workflow and release checks.
 
-```
-npx xrmtypesgen [options]
-```
+## Generate declarations
 
-#### **Generate the Xrm types:**
-
-Username & Password Authentication
-
-```
-xrmtypesgen --url https://myorg.crm11.dynamics.com/ --username username@org.onmicrosoft.com --password password123 --tenent https://login.windows.net/org.onmicrosoft.com --solution solutionname --output ./types
+```sh
+node dist/v2/cli/index.js generate --snapshot-in forms.snapshot.json --out types
+node dist/v2/cli/index.js generate --snapshot-in forms.snapshot.json --out types --check
 ```
 
-Client Credential Authentication
+The snapshot workflow runs offline. For interactive live generation, sign in with Azure CLI and use `--auth azure-cli` to reuse that session. Select a solution by unique name, one or more tables by logical name, or `--all`. [Azure CLI interactive sign-in](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively)
 
-```
-xrmtypesgen --url https://myorg.crm11.dynamics.com/ --tenent https://login.windows.net/myorg.onmicrosoft.com --entities "account,contact,lead" --output types --clientid myclientid --secret mysecret
-```
-
-#### **Arguments:**
-
-```
-Usage: xrmtypesgen [options]
-
-Options:
-  -V, --version              output the version number
-  -u, --url <url>            D365/Dataverse Url. e.g. https://myorg.crm11.dynamics.com/
-  -n, --username <username>  Username for D365/Dataverse
-  -p, --password <password>  Password for D365/Dataverse
-  --secret <secret>          OAuth Client Secret
-  -t, --tenent <tenent>      Azure Active Directory authority. e.g. https://login.windows.net/myorg.onmicrosoft.com
-  -c, --clientid <clientid>  OAuth Client Id (default: "51f81489-12ee-4a9e-aaae-a2591f45987d")
-  -s, --solution <solution>  Unique D365/Dataverse Solution Name
-  -e, --entities <entities>  Comma seperated list of entities
-  -o, --output <output>      Output path (default: "types")
-  -h, --help                 display help for command
-
-e.g. xrmtypesgen --url https://myorg.crm11.dynamics.com/ --username username@myorg.onmicrosoft.com --password password123 --tenent https://login.windows.net/myorg.onmicrosoft.com --solution solutionname --output ./types
-
-e.g. xrmtypesgen --url https://myorg.crm11.dynamics.com/ --username username@myorg.onmicrosoft.com --password password123 --tenent https://login.windows.net/myorg.onmicrosoft.com --entities account,contact,lead --output ./types
-
-e.g. xrmtypesgen --url https://myorg.crm11.dynamics.com/ --tenent https://login.windows.net/myorg.onmicrosoft.com --entities "account,contact,lead" --output types --clientid myclientid --secret mysecret
+```sh
+az login --allow-no-subscriptions
+node dist/v2/cli/index.js generate --url https://example.crm.dynamics.com --auth azure-cli --entities account --out types
 ```
 
-### Using your types
+For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and select that tenant with `--tenant` when running XrmTypesGen if needed. For direct device-code sign-in, provide an Entra tenant and a public-client app registration with Dataverse delegated permission. In CI, select `--auth client-secret`, inject `XRM_CLIENT_SECRET` through the job's secret store and configure the Dataverse application user. [CLI design](docs/v2-design.md#cli-contract)
 
-The generated type declaration depend on `@types/xrm`, so lets install them
-
-```
-npm install @types/xrm --save-dev
-```
-
-You are now free to use the new type declaration... Here are some examples.
-
-Form Context:
+Use a fresh output folder when migrating v1 declarations. Include the generated `.d.ts` files in your project and install `@types/xrm` as a development dependency. A form event handler can use the generated `Form` type as follows.
 
 ```typescript
-function myfunc(context: Xrm.Events.EventContext) {
-  const formContext = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
-  ...
+function onLoad(context: Xrm.Events.EventContext) {
+  const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
+  form.getAttribute('birthdate')?.setValue(new Date(1990, 6, 20));
 }
 ```
 
-Get an attribute, and set the value:
+XrmTypesGen was inspired by [`@types/xrm`](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/xrm) and [XrmDefinitelyTyped](https://github.com/delegateas/XrmDefinitelyTyped).
 
-```typescript
-formContext.getAttribute('birthdate').setValue(new Date(1990, 6, 20));
-```
+## Recover interrupted generation
 
-Disable the 'birth date' control within the section called 'PERSONAL INFORMATION', that is within the tab called 'DETAILS_TAB':
+If the CLI reports an interrupted transaction, confirm no generator process is still using the output directory. Keep a copy of the directory and inspect `.xrmtypesgen-transaction.json`. Each entry lists the old and intended SHA-256 hashes and the backup path for a file that existed before generation.
 
-```typescript
-formContext.ui.tabs
-  .get('DETAILS_TAB')
-  .sections.get('PERSONAL INFORMATION')
-  .controls.get('birthdate')
-  .setDisabled(true);
-```
-
-Here's a little video demo...
-
-[![demo video](https://img.youtube.com/vi/zhLn1Ac21_4/0.jpg)](https://youtu.be/zhLn1Ac21_4)
-
-## Why?
-
-Well, I've been using @types/xrm for over 5 years now and XrmDefinitelyTyped for about 2 years. I love the added features XrmDefinitelyTyped provides but dislike the fact that it doesn't extend on @types/xrm given most D365/XRM projects use these types. So I set about creating my own tool to generate type declarations that extend @type/xrm 😁
+To restore the previous output, restore verified backups for replaced or removed files. Remove a newly created file only if its hash matches the journal's `after` value. If any other content has changed, preserve it for review. After restoring the files and manifest, remove the journal, staging directory and stale lock. Rerun generation from the same source and use `--check` to verify the result.

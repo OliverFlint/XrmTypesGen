@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Form TypeScript Generator</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./main.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Form TypeScript Generator</h1>
+        <p id="connection">Checking the assigned Dataverse connection…</p>
+      </header>
+      <form id="scope-form">
+        <div>
+          <label for="scope-type">Scope</label>
+          <select id="scope-type">
+            <option value="solution">Solution</option>
+            <option value="entities">Tables</option>
+          </select>
+        </div>
+        <div>
+          <label for="scope-value" id="scope-label">Solution unique name</label>
+          <input id="scope-value" aria-describedby="scope-hint" required autocomplete="off" maxlength="4096">
+          <small id="scope-hint">Use the unique name shown in Dataverse.</small>
+        </div>
+        <div class="actions">
+          <button id="generate" type="submit" disabled>Generate preview</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="preview" aria-labelledby="preview-title" hidden>
+        <h2 id="preview-title">Declaration preview</h2>
+        <label for="file">Generated file</label>
+        <select id="file"></select>
+        <p id="symbol"></p>
+        <ul id="diagnostics" hidden></ul>
+        <pre tabindex="0"><code id="code"></code></pre>
+        <div class="actions">
+          <button id="save-file" type="button">Save declaration</button>
+          <button id="save-archive" type="button">Save all declarations as ZIP</button>
+          <button id="save-snapshot" type="button">Save snapshot</button>
+        </div>
+        <p>Use the snapshot to regenerate the full declaration tree with the CLI.</p>
+      </section>
+    </main>
+  </body>
+</html>

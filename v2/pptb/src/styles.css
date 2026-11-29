@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light dark;
+  --surface: #f4f8fa;
+  --panel: #fff;
+  --ink: #15303a;
+  --muted: #4c626c;
+  --border: #afc4ce;
+  --accent: #006369;
+  --on-accent: #fff;
+  --error: #a51d37;
+  font-family: system-ui, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface: #101a20;
+  --panel: #19272e;
+  --ink: #e7f2f5;
+  --muted: #b7cbd2;
+  --border: #536b75;
+  --accent: #8be1de;
+  --on-accent: #102323;
+  --error: #ffa6b7;
+}
+
+body { margin: 0; color: var(--ink); background: var(--surface); }
+main { width: min(64rem, calc(100% - 2rem)); margin: 2rem auto; }
+header { border-bottom: 2px solid var(--accent); margin-bottom: 1.5rem; }
+h1 { font-size: clamp(1.5rem, 4vw, 2.25rem); margin: 0; letter-spacing: -.035em; }
+h2 { font-size: 1.25rem; margin-top: 0; }
+p, small { color: var(--muted); overflow-wrap: anywhere; }
+form, section { padding: 1.25rem; background: var(--panel); border: 1px solid var(--border); border-radius: .6rem; }
+form { display: grid; grid-template-columns: minmax(7rem, 12rem) 1fr; gap: 1rem; }
+form .actions { grid-column: 1 / -1; }
+label, small { display: block; }
+label { margin-bottom: .35rem; font-weight: 600; }
+small { margin-top: .4rem; }
+select, input, button { font: inherit; border-radius: .35rem; border: 1px solid var(--border); padding: .5rem .65rem; background: var(--panel); color: var(--ink); }
+select, input { box-sizing: border-box; width: 100%; }
+button { cursor: pointer; }
+button[type='submit'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+button:disabled { cursor: default; opacity: .65; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#status { min-height: 1.5em; }
+#status[data-error='true'] { color: var(--error); }
+pre { max-height: 28rem; overflow: auto; padding: 1rem; background: var(--surface); border-radius: .35rem; border: 1px solid var(--border); }
+[hidden] { display: none !important; }
+
+@media (max-width: 34rem) {
+  form { grid-template-columns: 1fr; }
+}
