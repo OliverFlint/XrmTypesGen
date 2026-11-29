@@ -7,5 +7,5 @@
     "skipLibCheck": false,
     "types": ["xrm"]
   },
-  "include": ["contact.ts", "types/**/*.d.ts"]
+  "include": ["*.ts", "types/**/*.d.ts"]
 }

@@ -32,8 +32,10 @@ try {
   assert(fs.existsSync(declarations));
   assert(fs.existsSync(quickCreate));
 
-  const consumer = path.join(workspace, 'contact.ts');
-  fs.writeFileSync(consumer, `
+  for (const file of ['contact.ts', 'quick-create.ts', 'tsconfig.json']) {
+    fs.copyFileSync(path.join(repository, 'examples/contact', file), path.join(workspace, file));
+  }
+  fs.writeFileSync(path.join(workspace, 'type-check.ts'), `
 declare const context: Xrm.Events.EventContext;
 const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
 const value: Xrm.FormContext = form;
@@ -43,9 +45,8 @@ form.getAttribute('birthdate')?.setValue('incorrect');
 form.ui.tabs.get('DETAILS_TAB').sections.get('description').controls.get('subgrid_Entitlement').refresh();
 `);
   execFileSync(process.execPath, [
-    require.resolve('typescript/bin/tsc'), '--strict', '--noEmit', '--skipLibCheck', 'false',
-    '--types', 'xrm', '--typeRoots', path.join(repository, 'node_modules/@types'),
-    declarations, quickCreate, consumer, path.join(repository, 'examples/contact/contact.ts'),
+    require.resolve('typescript/bin/tsc'), '--project', workspace,
+    '--typeRoots', path.join(repository, 'node_modules/@types'),
   ], { cwd: workspace, stdio: 'inherit' });
   console.log('Packed CLI generated declarations that passed strict consumer type checking.');
 } finally {

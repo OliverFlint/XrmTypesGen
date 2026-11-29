@@ -17,7 +17,7 @@ node dist/cli/index.js --help
 
 The PPTB package has a separate build under [`tools/pptb`](tools/pptb). Run `npm ci`, `npm run build` and `npm test` in that directory. Its [integration plan](docs/pptb-integration.md) describes the metadata connection, export workflow and release checks.
 
-The [Contact example](examples/contact) shows how to generate and type-check declarations using a local snapshot.
+The [Contact examples](examples/contact) show how to generate and type-check Main and Quick Create form handlers using a local snapshot.
 
 ## Generate declarations
 

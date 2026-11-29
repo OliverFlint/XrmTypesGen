@@ -1,14 +1,18 @@
-function OnLoad(context: Xrm.Events.EventContext) {
-  const formContext = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
+function onContactLoad(context: Xrm.Events.EventContext) {
+  const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
 
-  const grid = formContext.getControl('subgrid_Entitlement');
-  grid.refresh();
-
-  formContext.getAttribute('mobilephone').setValue('07987654321');
-
-  formContext.ui.tabs
+  form.getControl('subgrid_Entitlement')?.refresh();
+  form.ui.tabs
     .get('SUMMARY_TAB')
     .sections.get('CUSTOMER_DETAILS_TAB')
     .controls.get('parentcustomerid')
-    .setDisabled(true);
+    ?.setDisabled(true);
+}
+
+function onMobilePhoneChange(context: Xrm.Events.EventContext) {
+  const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
+  const mobilePhone = form.getAttribute('mobilephone');
+  const value = mobilePhone.getValue();
+
+  if (value !== null && value !== value.trim()) mobilePhone.setValue(value.trim());
 }
