@@ -2,7 +2,7 @@
 
 ## Generate from a live Dataverse environment
 
-Run this from your project directory with Node.js 24 or newer and XrmTypesGen v2 installed as a development dependency. Replace `example.crm.dynamics.com` with your Dataverse environment URL.
+Run this from your project directory with Node.js 22 or newer and XrmTypesGen v2 installed as a development dependency. Replace `example.crm.dynamics.com` with your Dataverse environment URL.
 
 ### Azure CLI sign-in
 

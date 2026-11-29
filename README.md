@@ -6,7 +6,7 @@ The v2 CLI and Power Platform ToolBox integration are under development. See the
 
 ## Build from source
 
-Use Node.js 24 or newer.
+Use Node.js 22 or newer.
 
 ```sh
 npm ci
