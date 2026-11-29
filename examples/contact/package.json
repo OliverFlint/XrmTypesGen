@@ -1,0 +1,18 @@
+{
+  "name": "xrmtypesgen-contact-example",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contact form examples for the XrmTypesGen v2 CLI.",
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/xrm": "^9.0.97",
+    "typescript": "~5.9.3",
+    "xrmtypesgen": "2.0.0-beta.2"
+  }
+}

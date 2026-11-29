@@ -8,6 +8,8 @@ From your project directory with Node.js 22 or newer, install the v2 preview and
 npm install --save-dev xrmtypesgen@next @types/xrm
 ```
 
+If you're using this example from the XrmTypesGen checkout, run `npm ci` in `examples/contact` to install the locked dependencies.
+
 Choose one of the authentication methods below and replace `example.crm.dynamics.com` with your Dataverse environment URL.
 
 ### Azure CLI sign-in
