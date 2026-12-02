@@ -43,6 +43,12 @@ const host: Host = {
     Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords"',
   }),
   attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'AttributeType', 'AttributeTypeName'], 0),
+  choiceOptions: (table, name, metadataType) => dataverse.getEntityRelatedMetadata(
+    table, `Attributes(LogicalName='${name}')/Microsoft.Dynamics.CRM.${metadataType}/OptionSet`, ['Options'], 0,
+  ),
+  lookupMetadata: (table, name) => dataverse.getEntityRelatedMetadata(
+    table, `Attributes(LogicalName='${name}')/Microsoft.Dynamics.CRM.LookupAttributeMetadata`, ['Targets'], 0,
+  ),
 };
 
 let connection: Awaited<ReturnType<Host['getConnection']>>;
@@ -318,7 +324,7 @@ scopeForm.addEventListener('submit', async event => {
       }
     });
     if (activeRun !== run) return;
-    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes);
+    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews);
     const plan = planDeclarations(snapshot);
     const warnings = [...result.diagnostics, ...plan.diagnostics];
     const summary = `Generated ${plan.files.length} declaration ${plan.files.length === 1 ? 'file' : 'files'}.`;

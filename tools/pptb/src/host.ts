@@ -1,4 +1,5 @@
 import type { Selection, Source } from '../../../src/core';
+import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../../../src/core';
 
 type QueryResult = { value: unknown[] };
 type Connection = { id: string; url: string; name: string; environment: string };
@@ -8,6 +9,8 @@ export interface Host {
   tableMetadata(table: string): Promise<unknown>;
   query(fetchXml: string): Promise<QueryResult>;
   attributes(table: string): Promise<QueryResult>;
+  choiceOptions?(table: string, attribute: string, metadataType: string): Promise<unknown>;
+  lookupMetadata?(table: string, attribute: string): Promise<{ Targets?: unknown }>;
 }
 
 const PAGE_SIZE = 250;
@@ -241,11 +244,48 @@ export async function collectMetadata(
     progress(`Reading columns for ${table}…`);
     const result = await checked(() => host.attributes(table));
     if (property(result, '@odata.nextLink')) throw new Error(`PPTB returned incomplete column metadata for ${table}.`);
-    attributes[table] = items(result);
+    const columns = items(result);
+    const choiceOptions = host.choiceOptions?.bind(host);
+    const lookupMetadata = host.lookupMetadata?.bind(host);
+    if (!choiceOptions && !lookupMetadata) {
+      attributes[table] = columns;
+      continue;
+    }
+    const enriched: unknown[] = [];
+    for (const column of columns) {
+      if (column === null || typeof column !== 'object' || !('LogicalName' in column)) {
+        enriched.push(column);
+        continue;
+      }
+      const name = column.LogicalName;
+      const kind = attributeKind(column);
+      const metadataType = typeof kind === 'string' ? choiceMetadataTypes.get(kind) : undefined;
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(name)) {
+        enriched.push(column);
+      } else if (metadataType && choiceOptions) {
+        const optionSet = await checked(() => choiceOptions(table, name, metadataType));
+        enriched.push({ ...column, OptionSet: optionSet });
+      } else if (lookupMetadata && lookupKinds.has(kind)) {
+        const { Targets } = await checked(() => lookupMetadata(table, name));
+        enriched.push({ ...column, Targets });
+      } else {
+        enriched.push(column);
+      }
+    }
+    attributes[table] = enriched;
   }
   const source: Source = { environment, selection };
+  const ids = referencedQuickViewIds(forms);
+  const quickViews: unknown[] = [];
+  for (let offset = 0; offset < ids.length; offset += 25) {
+    const values = ids.slice(offset, offset + 25).map(id => `<value>${id}</value>`).join('');
+    const result = await checked(() => host.query(
+      `<fetch><entity name="systemform"><attribute name="formid"/><attribute name="formjson"/><filter><condition attribute="type" operator="eq" value="6"/><condition attribute="formid" operator="in">${values}</condition></filter></entity></fetch>`,
+    ));
+    quickViews.push(...items(result));
+  }
   const diagnostics = selection.kind === 'entities' ? selection.names
     .filter(table => !tables.has(table))
     .map(table => `No Main or Quick Create forms were found for ${table}.`) : [];
-  return { source, forms, attributes, diagnostics };
+  return { source, forms, attributes, quickViews, diagnostics };
 }

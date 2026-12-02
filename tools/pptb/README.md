@@ -33,7 +33,7 @@ Open a declaration to inspect the syntax-highlighted TypeScript.
 Save a snapshot from the preview, then install the CLI preview in your project and replay the snapshot. The CLI requires Node.js 22 or newer.
 
 ```sh
-npm install --save-dev xrmtypesgen@next @types/xrm
+npm install --save-dev xrmtypesgen@beta @types/xrm
 npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
 ```
 

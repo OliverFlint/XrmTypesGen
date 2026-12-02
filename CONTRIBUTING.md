@@ -22,12 +22,12 @@ npm run smoke:pack
 
 ## Check changes to generated types
 
-Generate declarations from the checked-in fixture and compile the handlers:
+Generate declarations from the Contact example snapshot and compile the handlers:
 
 ```sh
 npm run build
-node dist/cli/index.js generate --snapshot-in test/fixtures/forms.snapshot.json --out examples/contact/types
-npx tsc -p examples/contact
+npm --prefix examples/contact run generate
+npm --prefix examples/contact run check
 ```
 
 For live Dataverse checks, use a development environment. Keep credentials and organization-specific snapshots, declarations, or logs out of commits. Add synthetic or sanitized fixtures when a regression needs a reproducible case.

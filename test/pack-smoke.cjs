@@ -24,7 +24,7 @@ try {
   assert.match(cli('--help'), /generate/);
   assert(!fs.existsSync(path.join(workspace, 'types')));
 
-  fs.copyFileSync(path.join(repository, 'test/fixtures/forms.snapshot.json'), path.join(workspace, 'forms.json'));
+  fs.copyFileSync(path.join(repository, 'examples/contact/forms.snapshot.json'), path.join(workspace, 'forms.json'));
   cli('generate', '--snapshot-in', 'forms.json');
   cli('generate', '--snapshot-in', 'forms.json', '--check');
   const declarations = path.join(workspace, 'types/Xrm/Forms/contact/main/Contact.d.ts');
@@ -42,6 +42,12 @@ const value: Xrm.FormContext = form;
 form.getAttribute('birthdate')?.setValue(new Date());
 // @ts-expect-error Date attributes reject strings.
 form.getAttribute('birthdate')?.setValue('incorrect');
+// @ts-expect-error The value is absent from the single-select column.
+form.getControl('preferredcontactmethodcode').getAttribute().setValue(100000000);
+// @ts-expect-error The value is absent from the multi-select column.
+form.getAttribute('sample_interests').setValue([2]);
+// @ts-expect-error Unknown custom controls require narrowing.
+form.getControl('sample_custom').setDisabled(true);
 form.ui.tabs.get('DETAILS_TAB').sections.get('description').controls.get('subgrid_Entitlement').refresh();
 `);
   execFileSync(process.execPath, [

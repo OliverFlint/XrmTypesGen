@@ -11,7 +11,7 @@ For the v1 source and usage instructions, see the [last v1 commit on `main`](htt
 From your project directory with Node.js 22 or newer:
 
 ```sh
-npm install --save-dev xrmtypesgen@next @types/xrm
+npm install --save-dev xrmtypesgen@beta @types/xrm
 npx xrmtypesgen --version
 ```
 
@@ -55,6 +55,8 @@ function getContactBirthdate(context: Xrm.Events.EventContext): Date | null {
 ```
 
 For handlers that use generated types for Main and Quick Create forms, see the [Contact example source](examples/contact).
+
+For Choice and Choices columns, the generated attribute types accept only the numeric option values in the captured Dataverse metadata. The same types are available through `getAttribute()` on the native controls. Recapture older snapshots to include option values.
 
 ## Recover interrupted generation
 

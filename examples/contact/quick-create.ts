@@ -5,3 +5,8 @@ function onQuickCreateFirstNameChange(context: Xrm.Events.EventContext) {
 
   if (value !== null && value !== value.trim()) firstName.setValue(value.trim());
 }
+
+function onQuickCreateLoad(context: Xrm.Events.EventContext) {
+  const form = context.getFormContext() as Xrm.Ext.Forms.contact.quickcreate.ContactQuickCreate.Form;
+  form.ui.tabs.get('tab_1').sections.get('section_1').controls.get('firstname').setFocus();
+}

@@ -1,4 +1,4 @@
-import { compare, type Control, type Form, type Snapshot } from './model';
+import { choiceMetadataTypes, compare, lookupKinds, quickViewClasses, type Attribute, type Control, type Form, type Snapshot } from './model';
 
 export type DeclarationFile = { path: string; content: string; symbol: string; formId: string };
 export type DeclarationPlan = { files: DeclarationFile[]; diagnostics: string[] };
@@ -83,7 +83,7 @@ const metadataTypes = new Map<string, AttributeType>([
 ]);
 const classTypes = new Map([
   ['e7a81278-8635-4d9e-8d4d-59480b391c5b', 'GridControl'],
-  ['69af7dca-2e3b-4ee7-9201-0da731dd2413', 'QuickFormControl'],
+  ...quickViewClasses.map(id => [id, 'QuickFormControl'] as const),
   ['fd2a7985-3187-444e-908d-6624b21f69c0', 'FramedControl'],
   ['9fdf5f91-88b1-47f4-ad53-c11efc01a01d', 'IframeControl'],
   ['587cdf98-c1d5-4bde-8473-14a0bc7644a7', 'IframeControl'],
@@ -134,30 +134,114 @@ function uniqueLookups(entries: readonly Lookup[], describe: (key: string) => vo
   return entries.filter(([key]) => !duplicates.has(key)).sort(([left], [right]) => compare(left, right));
 }
 
+function choiceValues(attribute: Attribute): string | undefined {
+  if (!choiceMetadataTypes.has(attribute.kind) || !attribute.options?.length) return undefined;
+  return attribute.options.join(' | ');
+}
+
+function lookupTargets(attribute: Attribute): string | undefined {
+  if (!lookupKinds.has(attribute.kind) || !attribute.targets?.length) return undefined;
+  return attribute.targets.map(literal).join(' | ');
+}
+
+const typedLookup = [
+  'type LookupValue<Target extends string> = Xrm.LookupValue & { entityType: Target };',
+  'type LookupAttribute<Target extends string> = Omit<Xrm.Attributes.LookupAttribute, "getValue" | "setValue"> & {',
+  '  getValue(): LookupValue<Target>[] | null;',
+  '  setValue(value: LookupValue<Target>[] | null): void;',
+  '};',
+  'type LookupControl<Target extends string> = Omit<Xrm.Controls.LookupControl,',
+  '  "getAttribute" | "getEntityTypes" | "setEntityTypes" | "addCustomFilter" | "addCustomView"> & {',
+  '  getAttribute(): LookupAttribute<Target>;',
+  '  getEntityTypes(): Target[];',
+  '  setEntityTypes(entityLogicalNames: Target[]): void;',
+  '  addCustomFilter(filter: string, entityLogicalName?: Target): void;',
+  '  addCustomView(viewId: string, entityName: Target, viewDisplayName: string, fetchXml: string, layoutXml: string, isDefault: boolean): void;',
+  '};',
+];
+
 function declaration(
   form: Form,
   namespace: string,
-  tableAttributes: ReadonlyMap<string, string>,
+  tableAttributes: ReadonlyMap<string, Attribute>,
   diagnostics: Set<string>,
 ): string {
   const warn = (message: string) => diagnostics.add(`Form ${form.id}: ${message}`);
-  const controlType = (control: Control): string => {
-    const classType = control.classId && classTypes.get(control.classId);
-    if (classType) return `Xrm.Controls.${classType}`;
-    const expectedTypes = control.classId && boundClasses.get(control.classId);
+  const controls = form.tabs.flatMap((tab) => tab.sections.flatMap((section) => section.controls));
+  const byAttribute = new Map<string, Control[]>();
+  for (const control of controls) {
+    if (!control.attribute) continue;
+    const bound = byAttribute.get(control.attribute) ?? [];
+    bound.push(control);
+    byAttribute.set(control.attribute, bound);
+  }
+  const attributeAliases = new Map([...byAttribute.keys()].sort(compare).map((name, index) => [name, `Attribute_${index}`]));
+  const quickViews = new Map<Control, string>();
+  const nested: string[] = [];
+  for (const control of controls) {
+    if (!control.classId || classTypes.get(control.classId) !== 'QuickFormControl') continue;
+    const base = 'Xrm.Controls.QuickFormControl';
+    const entries = uniqueLookups((control.quickViewControls ?? []).map(child => {
+      const native = child.classId && classTypes.get(child.classId);
+      const bound = child.attribute && child.classId && boundClasses.get(child.classId);
+      const childType = native || (bound && bound.length === 1 ? bound[0] : undefined);
+      return [child.name, `${childType ? `Xrm.Controls.${childType}` : 'Xrm.Controls.Control'} | null`];
+    }), key => warn(`duplicate constituent control ${literal(key)} in ${literal(control.name)}; uses the base lookup.`));
+    if (!entries.length) {
+      quickViews.set(control, base);
+      continue;
+    }
+    const alias = `QuickView_${quickViews.size}`;
+    quickViews.set(control, alias);
+    nested.push(`type ${alias} = {`,
+      ...overloads('getControl', entries, `${base}['getControl']`).map(line => `  ${line}`),
+      `} & ${base};`);
+  }
+  const baseControl = (control: Control): string | undefined => {
     const metadata = control.attribute && tableAttributes.get(control.attribute);
-    const type = metadata && metadataTypes.get(metadata);
-    if (type && expectedTypes && expectedTypes.includes(type[1])) return `Xrm.Controls.${type[1]}`;
+    const type = metadata && metadataTypes.get(metadata.kind);
+    const expected = control.classId && boundClasses.get(control.classId);
+    return type && expected && expected.includes(type[1]) ? `Xrm.Controls.${type[1]}` : undefined;
+  };
+  const controlType = (control: Control): string => {
+    const quickView = quickViews.get(control);
+    if (quickView) return quickView;
+    const classType = control.classId && classTypes.get(control.classId);
+    if (classType === 'GridControl' && control.entityName) {
+      return `{ getEntityName(): ${literal(control.entityName)} } & Omit<Xrm.Controls.GridControl, "getEntityName">`;
+    }
+    if (classType) return `Xrm.Controls.${classType}`;
+    const metadata = control.attribute && tableAttributes.get(control.attribute);
+    const base = baseControl(control);
+    if (metadata && base) {
+      const targets = lookupTargets(metadata);
+      const specialized = targets ? `LookupControl<${targets}>` : base;
+      return `{ getAttribute(): ${attributeAliases.get(metadata.name)} } & ${specialized}`;
+    }
     warn(`control ${literal(control.name)} uses the base control type.`);
     return 'Xrm.Controls.Control | null';
   };
-  const controls = form.tabs.flatMap((tab) => tab.sections.flatMap((section) => section.controls));
-  const attributeNames = new Set(controls.flatMap((control) => control.attribute ? [control.attribute] : []));
-  const attributes: Lookup[] = [...attributeNames].sort(compare).map((name) => {
-    const kind = tableAttributes.get(name);
-    const type = kind && metadataTypes.get(kind);
-    if (!type) warn(`attribute ${literal(name)} uses the base attribute type.`);
-    return [name, `Xrm.Attributes.${type ? type[0] : 'Attribute | null'}`];
+  let hasTypedLookup = false;
+  const attributes: Lookup[] = [...attributeAliases].map(([name, alias]) => {
+    const metadata = tableAttributes.get(name);
+    const type = metadata && metadataTypes.get(metadata.kind);
+    if (!type) {
+      warn(`attribute ${literal(name)} uses the base attribute type.`);
+      return [name, 'Xrm.Attributes.Attribute | null'];
+    }
+    const targets = metadata && lookupTargets(metadata);
+    if (targets) hasTypedLookup = true;
+    const values = metadata && choiceValues(metadata);
+    const base = targets ? `LookupAttribute<${targets}>` : `Xrm.Attributes.${type[0]}${values ? `<${values}>` : ''}`;
+    const bound = byAttribute.get(name)!;
+    const entries = uniqueLookups(bound.map(control => [control.name, baseControl(control) ? controlType(control) : '']),
+      key => warn(`duplicate control ${literal(key)} for attribute ${literal(name)}; uses the base lookup.`))
+      .filter(([, type]) => type);
+    const baseCollection = `${base}['controls']`;
+    nested.push(`type ${alias} = {`, '  controls: {',
+      ...overloads('get', entries, `${baseCollection}['get']`).map(line => `    ${line}`),
+      `  } & ${baseCollection};`, `} & ${base};`);
+    return [name, alias];
   });
   const controlLookups = (items: readonly Control[], scope: string) => uniqueLookups(
     items.map((control) => [control.name, controlType(control)]),
@@ -165,7 +249,6 @@ function declaration(
   );
   const allControls = controlLookups(controls, 'form');
   const tabs: Lookup[] = [];
-  const nested: string[] = [];
   form.tabs.forEach((tab, tabIndex) => {
     if (tab.name === null) {
       warn(`tab at index ${tabIndex} has no name; no named tab lookup was generated.`);
@@ -195,12 +278,17 @@ function declaration(
     'type Form = {',
     ...overloads('getAttribute', attributes, "Xrm.FormContext['getAttribute']").map((line) => `  ${line}`),
     ...overloads('getControl', allControls, "Xrm.FormContext['getControl']").map((line) => `  ${line}`),
-    '  data: { attributes: Attributes } & Xrm.Data;',
-    '  ui: { tabs: Tabs; controls: Controls } & Xrm.Ui;',
+    '  data: { attributes: Attributes; entity: { attributes: Attributes } & Xrm.Entity } & Xrm.Data;',
+    '  ui: { tabs: Tabs; controls: Controls; quickForms: QuickForms } & Xrm.Ui;',
     '} & Xrm.FormContext;',
     ...collection('Attributes', 'Xrm.Attributes.Attribute', attributes),
     ...collection('Controls', 'Xrm.Controls.Control', allControls),
     ...collection('Tabs', 'Xrm.Controls.Tab', tabLookups),
+    ...collection('QuickForms', 'Xrm.Controls.QuickFormControl', uniqueLookups(
+      [...quickViews].map(([control, type]) => [control.name, type]),
+      key => warn(`duplicate quick-view control ${literal(key)}; uses the base lookup.`),
+    )),
+    ...(hasTypedLookup ? typedLookup : []),
     ...nested,
   ];
   return [
@@ -215,7 +303,7 @@ function declaration(
 export function planDeclarations(snapshot: Snapshot): DeclarationPlan {
   const diagnostics = new Set<string>();
   const tables = new Map(snapshot.tables.map((table) => [table.name,
-    new Map(table.attributes.map(({ name, kind }) => [name, kind]))]));
+    new Map(table.attributes.map(attribute => [attribute.name, attribute]))]));
   const files = formNames(snapshot.forms).map(({ form, path, namespace }) => {
     const table = tables.get(form.table);
     if (!table) throw new Error(`Attribute metadata is missing for table ${form.table}.`);

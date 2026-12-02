@@ -1,5 +1,17 @@
 # Changelog
 
+## CLI 2.0.0-beta.5 and PPTB 0.1.4
+
+### Added
+
+- Generate per-column numeric option types for single-select Choice and multi-select Choices attributes, including through their native controls.
+- Type lookup entity names and values from the column's configured targets, including lookups that accept records from multiple tables.
+- Add typed lookups through `data.entity.attributes` and `attribute.controls`. Known bound controls return the corresponding typed attribute from `getAttribute()`.
+- Type subgrid table names and named quick-view controls, including constituent controls when the referenced layouts agree on their control class.
+- Expand the [Contact example](examples/contact) with a synthetic snapshot and an `npm run generate` command.
+
+The CLI and Power Platform ToolBox (PPTB) tool share these generator changes. Recapture older snapshots to include option values, lookup targets, subgrid table names, and quick-view layouts.
+
 ## CLI 2.0.0-beta.4
 
 ### Changed

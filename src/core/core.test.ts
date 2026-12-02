@@ -3,18 +3,33 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
-import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot } from './index';
+import { normalizeMetadata, parseSnapshot, planDeclarations, referencedQuickViewIds, serializeSnapshot } from './index';
 
 const fixture = readFileSync(path.resolve('test/fixtures/forms.snapshot.json'), 'utf8');
 
 test('emits strictly typed form and collection lookups that compile with the base Xrm API', () => {
   const snapshot = parseSnapshot(fixture);
+  const detailControls = snapshot.forms[0].tabs[1].sections[0].controls;
+  detailControls.find(control => control.name === 'subgrid_Entitlement')!.entityName = 'entitlement';
+  detailControls.push({
+    name: 'sample_quickview', attribute: null, classId: '69af7dca-2e3b-4ee7-9201-0da731dd2413',
+    quickViewControls: [{ name: 'emailaddress1', attribute: 'emailaddress1', classId: '4273edbd-ac1d-40d3-9fb2-095c621b552d' }],
+  });
   snapshot.forms[0].tabs[0].sections[0].controls.push({
     name: 'custom phone "α"', attribute: 'mobilephone', classId: 'f9a8a302-114e-466a-b582-6771b2ae0d92',
   }, {
     name: 'activities1', attribute: 'activities', classId: '4aa28ab7-9c13-4f57-a73d-ad894d048b5f',
+  }, {
+    name: 'preferredactivity', attribute: 'preferredactivity', classId: '3ef39988-22bb-4f0b-bbbe-64b5a3748aee',
+  }, {
+    name: 'sample_account', attribute: 'sample_account', classId: '270bd3db-d9af-4782-9025-509e298dec0a',
   });
-  snapshot.tables[0].attributes.push({ name: 'activities', kind: 'MultiSelectPicklistType' });
+  snapshot.tables[0].attributes.find(attribute => attribute.name === 'parentcustomerid')!.targets = ['account', 'contact'];
+  snapshot.tables[0].attributes.push(
+    { name: 'activities', kind: 'MultiSelectPicklistType', options: [1, 2] },
+    { name: 'preferredactivity', kind: 'Picklist', options: [3, 4] },
+    { name: 'sample_account', kind: 'Lookup', targets: ['account'] },
+  );
   const { files, diagnostics } = planDeclarations(snapshot);
   assert.equal(diagnostics.length, 1);
   assert.match(diagnostics[0], /uses the base control type/);
@@ -29,27 +44,60 @@ test('emits strictly typed form and collection lookups that compile with the bas
     declare const runtimeName: string;
     const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
     const base: Xrm.FormContext = form;
+    const customer = form.getControl('parentcustomerid');
+    const baseLookup: Xrm.Controls.LookupControl = customer;
+    type CustomerTarget = Expect<Equal<ReturnType<typeof customer.getEntityTypes>[number], 'account' | 'contact'>>;
+    customer.setEntityTypes(['account', 'contact']);
+    customer.addCustomFilter('<filter/>');
+    customer.addCustomFilter('<filter/>', 'contact');
+    customer.addCustomView('id', 'account', 'Accounts', '<fetch/>', '<grid/>', false);
+    customer.getAttribute().setValue([{ id: 'id', entityType: 'contact' }]);
+    form.getAttribute('parentcustomerid').setValue([{ id: 'id', entityType: 'account' }, { id: 'id2', entityType: 'contact' }]);
+    // @ts-expect-error The customer lookup does not target leads.
+    customer.addCustomFilter('<filter/>', 'lead');
+    // @ts-expect-error The customer lookup does not target leads.
+    customer.addCustomView('id', 'lead', 'Leads', '<fetch/>', '<grid/>', false);
+    // @ts-expect-error The customer lookup does not target leads.
+    customer.setEntityTypes(['lead']);
+    // @ts-expect-error This lookup targets accounts only.
+    form.getControl('sample_account').getAttribute().setValue([{ id: 'id', entityType: 'contact' }]);
     const date = form.getAttribute('birthdate');
-    type DateType = Expect<Equal<typeof date, Xrm.Attributes.DateAttribute>>;
+    type DateType = Expect<Equal<ReturnType<typeof date.getValue>, Date | null>>;
+    type EntityDateType = Expect<Equal<typeof date, ReturnType<typeof entityDate>>>;
+    function entityDate() { return form.data.entity.attributes.get('birthdate'); }
     date.setValue(new Date());
     // @ts-expect-error A date attribute excludes string values.
     date.setValue('yesterday');
     form.getAttribute('mobilephone').setValue('123');
     const activities = form.getAttribute('activities');
-    type ActivitiesType = Expect<Equal<typeof activities, Xrm.Attributes.MultiSelectOptionSetAttribute>>;
+    type ActivitiesType = Expect<Equal<ReturnType<typeof activities.getValue>, (1 | 2)[] | null>>;
     activities.setValue([1, 2]);
     // @ts-expect-error Multi-select Choices take an array of values.
     activities.setValue(1);
     form.data.attributes.get('activities').setValue([2]);
     const activitiesControl = form.getControl('activities1');
-    type ActivitiesControlType = Expect<Equal<typeof activitiesControl, Xrm.Controls.MultiSelectOptionSetControl>>;
+    const baseActivitiesControl: Xrm.Controls.MultiSelectOptionSetControl = activitiesControl;
+    // @ts-expect-error 3 belongs to a different column.
+    activitiesControl.getAttribute().setValue([3]);
     form.ui.controls.get('activities1').getAttribute().setValue([1]);
     form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.get('activities1').getOptions();
+    const preferred = form.getControl('preferredactivity').getAttribute();
+    type PreferredType = Expect<Equal<ReturnType<typeof preferred.getValue>, 3 | 4 | null>>;
+    preferred.setValue(3);
+    // @ts-expect-error 1 belongs to the multi-select column.
+    preferred.setValue(1);
     const mobile = form.getControl('mobilephone1');
-    type MobileType = Expect<Equal<typeof mobile, Xrm.Controls.StringControl>>;
+    const baseMobile: Xrm.Controls.StringControl = mobile;
+    const mobileFromAttribute = form.getAttribute('mobilephone').controls.get('mobilephone1');
+    type MobileType = Expect<Equal<typeof mobile, typeof mobileFromAttribute>>;
+    form.getControl('mobilephone1').getAttribute().controls.get('mobilephone').setDisabled(false);
     mobile.setDisabled(true);
     const grid = form.getControl('subgrid_Entitlement');
-    type GridType = Expect<Equal<typeof grid, Xrm.Controls.GridControl>>;
+    const baseGrid: Xrm.Controls.GridControl = grid;
+    type GridTable = Expect<Equal<ReturnType<typeof grid.getEntityName>, 'entitlement'>>;
+    const quickView = form.ui.quickForms.get('sample_quickview');
+    const quickEmail = quickView.getControl('emailaddress1');
+    type QuickEmail = Expect<Equal<typeof quickEmail, Xrm.Controls.StringControl | null>>;
     grid.refresh();
     const custom = form.getControl('custom phone "α"');
     type CustomType = Expect<Equal<typeof custom, Xrm.Controls.Control | null>>;
@@ -97,13 +145,18 @@ test('normalizes Dataverse form JSON, separates control and attribute names, and
   const snapshot = normalizeMetadata({ ...source, selection: { ...source.selection, names: [...source.selection.names] } }, [raw], {
     contact: [
       { LogicalName: 'mobilephone', AttributeType: 'String', Description: 'omitted' },
-      { LogicalName: 'activities', AttributeType: 'Virtual', AttributeTypeName: { Value: 'MultiSelectPicklistType' } },
+      {
+        LogicalName: 'activities', AttributeType: 'Virtual', AttributeTypeName: { Value: 'MultiSelectPicklistType' },
+        OptionSet: { Options: [{ Value: 2 }, { Value: 1 }, { Value: 2 }] },
+      },
       { LogicalName: 'image', AttributeType: 'Virtual', AttributeTypeName: { Value: 'ImageType' } },
       { LogicalName: 'legacy', AttributeType: 'Virtual' },
+      { LogicalName: 'customerid', AttributeType: 'Customer', Targets: ['contact', 'account', 'account'] },
     ],
   });
   assert.deepEqual(snapshot.tables[0].attributes, [
-    { name: 'activities', kind: 'MultiSelectPicklistType' },
+    { name: 'activities', kind: 'MultiSelectPicklistType', options: [1, 2] },
+    { name: 'customerid', kind: 'Customer', targets: ['account', 'contact'] },
     { name: 'image', kind: 'Virtual' },
     { name: 'legacy', kind: 'Virtual' },
     { name: 'mobilephone', kind: 'String' },
@@ -116,6 +169,25 @@ test('normalizes Dataverse form JSON, separates control and attribute names, and
   assert.throws(() => normalizeMetadata(snapshot.source, [raw], {}), /table contact\.attributes/);
   assert.throws(() => normalizeMetadata(snapshot.source, [{ ...raw, formjson: '{' }], {}), /Invalid form JSON.*11111111/);
 
+  const quickId = '33333333-3333-3333-3333-333333333333';
+  const grid = { Control: {
+    Id: 'sample_grid', ClassId: 'e7a81278-8635-4d9e-8d4d-59480b391c5b',
+    Parameters: wrapped({ Name: 'TargetEntityType', Value: 'contact' }),
+  } };
+  const quick = { Control: {
+    Id: 'sample_quickview', ClassId: '5c5600e0-1d6e-4205-a272-be80da87fd42',
+    Parameters: wrapped({ Name: 'QuickForms', Value: `<QuickFormIds><QuickFormId entityname="contact">{${quickId}}</QuickFormId></QuickFormIds>` }),
+  } };
+  const parent = { ...raw, formjson: JSON.stringify({ Tabs: wrapped({
+    ...tab, Columns: wrapped({ Sections: wrapped({ ...section, Rows: wrapped({ Cells: wrapped(grid, quick) }) }) }),
+  }) }) };
+  assert.deepEqual(referencedQuickViewIds([parent]), [quickId]);
+  const withQuickView = normalizeMetadata(snapshot.source, [parent], { contact: [] }, [{ ...raw, formid: quickId }]);
+  const [normalizedGrid, normalizedQuick] = withQuickView.forms[0].tabs[0].sections[0].controls;
+  assert.equal(normalizedGrid.entityName, 'contact');
+  assert.deepEqual(normalizedQuick.quickViewControls, [{ name: 'mobilephone1', attribute: 'mobilephone', classId: null }]);
+  assert.deepEqual(parseSnapshot(serializeSnapshot(withQuickView)), withQuickView);
+
   const unnamedTab = { ...tab, Name: undefined };
   const unnamedSection = { ...section, Name: ' ' };
   const namedTab = { ...tab, Columns: wrapped({ Sections: wrapped(unnamedSection) }) };
@@ -125,7 +197,8 @@ test('normalizes Dataverse form JSON, separates control and attribute names, and
   assert.equal(unnamed.forms[0].tabs[0].name, null);
   assert.equal(unnamed.forms[0].tabs[1].sections[0].name, null);
   const unnamedPlan = planDeclarations(parseSnapshot(serializeSnapshot(unnamed)));
-  assert.match(unnamedPlan.files[0].content, /\(name: "mobilephone"\): Xrm.Attributes.StringAttribute;/);
+  assert.match(unnamedPlan.files[0].content, /\(name: "mobilephone"\): Attribute_0;/);
+  assert.match(unnamedPlan.files[0].content, /} & Xrm.Attributes.StringAttribute;/);
   assert.match(unnamedPlan.files[0].content, /\(name: "Tab"\): Tab_1;/);
   assert.doesNotMatch(unnamedPlan.files[0].content, /\btype Tab_0\b|\btype Tab_1_Section_0\b/);
   assert(unnamedPlan.diagnostics.some(message => message.includes('tab at index 0 has no name')));

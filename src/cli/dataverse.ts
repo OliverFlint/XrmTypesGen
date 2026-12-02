@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Source } from '../core';
+import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../core';
 
 const apiPath = '/api/data/v9.2/';
 const formFields = 'formid,name,type,objecttypecode,formactivationstate,formjson';
@@ -294,11 +295,41 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
   const attributes: Record<string, RecordData[]> = Object.create(null);
   for (let offset = 0; offset < names.length; offset += 4) {
     await Promise.all(names.slice(offset, offset + 4).map(async name => {
-      attributes[name] = await client.list(resource(
-        `EntityDefinitions(LogicalName=${odataString(name)})/Attributes`,
+      const path = `EntityDefinitions(LogicalName=${odataString(name)})/Attributes`;
+      const rows = await client.list(resource(
+        path,
         { $select: 'LogicalName,AttributeType,AttributeTypeName' },
       ));
+      const kinds = new Set(rows.map(attributeKind));
+      const optionSets = new Map<unknown, unknown>();
+      for (const [kind, metadataType] of choiceMetadataTypes) {
+        if (!kinds.has(kind)) continue;
+        const choices = await client.list(resource(`${path}/Microsoft.Dynamics.CRM.${metadataType}`, {
+          $select: 'LogicalName',
+          $expand: 'OptionSet($select=Options)',
+        }));
+        for (const choice of choices) optionSets.set(choice.LogicalName, choice.OptionSet);
+      }
+      const lookupTargets = new Map<unknown, unknown>();
+      if ([...kinds].some(kind => lookupKinds.has(kind))) {
+        const lookups = await client.list(resource(`${path}/Microsoft.Dynamics.CRM.LookupAttributeMetadata`, {
+          $select: 'LogicalName,Targets',
+        }));
+        for (const lookup of lookups) lookupTargets.set(lookup.LogicalName, lookup.Targets);
+      }
+      attributes[name] = rows.map(row => ({
+        ...row, OptionSet: optionSets.get(row.LogicalName), Targets: lookupTargets.get(row.LogicalName),
+      }));
     }));
   }
-  return { forms, attributes };
+  const ids = referencedQuickViewIds(forms);
+  const quickViews: RecordData[] = [];
+  for (let offset = 0; offset < ids.length; offset += 25) {
+    const filter = ids.slice(offset, offset + 25).map(id => `formid eq ${id}`).join(' or ');
+    quickViews.push(...await client.list(resource('systemforms', {
+      $select: 'formid,formjson',
+      $filter: `type eq 6 and (${filter})`,
+    })));
+  }
+  return { forms, attributes, quickViews };
 }

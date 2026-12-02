@@ -11,7 +11,7 @@ import type { Host } from '../src/host';
 
 const connection = { id: 'host-test', url: 'https://test.crm.dynamics.com/', name: 'Sandbox', environment: 'Dev' };
 const selection = { kind: 'entities', names: ['account'] } as const;
-const form = (id: string) => ({ formid: id, objecttypecode: 'account' });
+const form = (id: string) => ({ formid: id, objecttypecode: 'account', formjson: '{"Tabs":{"$values":[]}}' });
 const cookie = '<cookie page="1"><formid last="one" /></cookie>';
 const continuation = `<cookie pagenumber="2" pagingcookie="${encodeURIComponent(encodeURIComponent(cookie))}" />`;
 const signal = () => new AbortController().signal;
@@ -98,19 +98,20 @@ test('filters account and custom forms with numeric codes from the assigned envi
     },
     query: async fetchXml => {
       assert.match(fetchXml, /attribute="objecttypecode" operator="in"><value>1<\/value><value>10472<\/value>/);
-      return { value: [form('one'), { formid: 'two', objecttypecode: 10472 }] };
+      return { value: [form('one'), { ...form('two'), objecttypecode: 10472 }] };
     },
     attributes: async () => ({ value: [] }),
   };
   const result = await collectMetadata(host, connection, parseSelection('entities', 'account, sample_custom'), signal(), progress);
   assert.deepEqual(lookups, ['account', 'sample_custom']);
-  assert.deepEqual(result.forms, [form('one'), { formid: 'two', objecttypecode: 'sample_custom' }]);
+  assert.deepEqual(result.forms, [form('one'), { ...form('two'), objecttypecode: 'sample_custom' }]);
   assert.deepEqual(Object.keys(result.attributes), ['account', 'sample_custom']);
 });
 
-test('passes the FetchXML continuation and collects attributes once per table', async () => {
+test('passes the FetchXML continuation and collects columns and choice options', async () => {
   const requests: string[] = [];
   const tables: string[] = [];
+  const choices: string[][] = [];
   const host: Host = {
     tableMetadata,
     getConnection: async () => connection,
@@ -123,7 +124,14 @@ test('passes the FetchXML continuation and collects attributes once per table', 
     },
     attributes: async table => {
       tables.push(table);
-      return { value: [{ LogicalName: 'name', AttributeType: 'String' }] };
+      return { value: [
+        { LogicalName: 'name', AttributeType: 'String' },
+        { LogicalName: 'industrycode', AttributeType: 'Picklist' },
+      ] };
+    },
+    choiceOptions: async (table, column, metadataType) => {
+      choices.push([table, column, metadataType]);
+      return { Options: [{ Value: 1 }] };
     },
   };
   const result = await collectMetadata(host, connection, { ...selection, names: ['account'] }, signal(), progress);
@@ -131,6 +139,10 @@ test('passes the FetchXML continuation and collects attributes once per table', 
   assert.match(requests[1], /page="2" paging-cookie="&lt;cookie page=&quot;1&quot;&gt;/);
   assert.deepEqual(result.forms, [form('one'), form('two')]);
   assert.deepEqual(tables, ['account']);
+  assert.deepEqual(choices, [['account', 'industrycode', 'PicklistAttributeMetadata']]);
+  assert.deepEqual(result.attributes.account[1], {
+    LogicalName: 'industrycode', AttributeType: 'Picklist', OptionSet: { Options: [{ Value: 1 }] },
+  });
   assert.equal(result.source.environment, 'https://test.crm.dynamics.com');
 });
 
