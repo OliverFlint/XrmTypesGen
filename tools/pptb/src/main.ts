@@ -42,7 +42,7 @@ const host: Host = {
   query: fetchXml => dataverse.fetchXmlQuery(fetchXml, 0, {
     Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords"',
   }),
-  attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'AttributeType'], 0),
+  attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'AttributeType', 'AttributeTypeName'], 0),
 };
 
 let connection: Awaited<ReturnType<Host['getConnection']>>;

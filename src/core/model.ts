@@ -245,7 +245,13 @@ export function normalizeMetadata(
     const rows = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
     return { name, attributes: list(rows, path).map((entry, index) => {
       const row = record(entry, `${path}[${index}]`);
-      return { name: row.LogicalName, kind: row.AttributeType };
+      const typeName = row.AttributeTypeName;
+      const kind = row.AttributeType === 'Virtual' &&
+        typeName !== null && typeof typeName === 'object' &&
+        'Value' in typeName && typeName.Value === 'MultiSelectPicklistType'
+        ? typeName.Value
+        : row.AttributeType;
+      return { name: row.LogicalName, kind };
     }) };
   });
   return validateSnapshot({ version: 1, source, forms, tables });

@@ -2,7 +2,7 @@
 
 XrmTypesGen generates TypeScript declarations for Main and Quick Create forms in Dataverse model-driven apps. The declarations extend `@types/xrm` with typed access to form attributes, controls, tabs, and sections.
 
-The v2 CLI is available as an npm preview under `next`. See the [v2 proposal](docs/README.md) for the design and [v1 migration plan](docs/implementation-plan.md#upgrade-from-v1) for changes to commands and output.
+The v2 CLI is available as an npm preview under `next`. See the [changelog](CHANGELOG.md) for release notes, the [v2 proposal](docs/README.md) for the design, and the [v1 migration plan](docs/implementation-plan.md#upgrade-from-v1) for changes to commands and output.
 
 ## Install the v2 preview
 

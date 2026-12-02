@@ -11,7 +11,10 @@ test('emits strictly typed form and collection lookups that compile with the bas
   const snapshot = parseSnapshot(fixture);
   snapshot.forms[0].tabs[0].sections[0].controls.push({
     name: 'custom phone "α"', attribute: 'mobilephone', classId: 'f9a8a302-114e-466a-b582-6771b2ae0d92',
+  }, {
+    name: 'activities1', attribute: 'activities', classId: '4aa28ab7-9c13-4f57-a73d-ad894d048b5f',
   });
+  snapshot.tables[0].attributes.push({ name: 'activities', kind: 'MultiSelectPicklistType' });
   const { files, diagnostics } = planDeclarations(snapshot);
   assert.equal(diagnostics.length, 1);
   assert.match(diagnostics[0], /uses the base control type/);
@@ -32,6 +35,16 @@ test('emits strictly typed form and collection lookups that compile with the bas
     // @ts-expect-error A date attribute excludes string values.
     date.setValue('yesterday');
     form.getAttribute('mobilephone').setValue('123');
+    const activities = form.getAttribute('activities');
+    type ActivitiesType = Expect<Equal<typeof activities, Xrm.Attributes.MultiSelectOptionSetAttribute>>;
+    activities.setValue([1, 2]);
+    // @ts-expect-error Multi-select Choices take an array of values.
+    activities.setValue(1);
+    form.data.attributes.get('activities').setValue([2]);
+    const activitiesControl = form.getControl('activities1');
+    type ActivitiesControlType = Expect<Equal<typeof activitiesControl, Xrm.Controls.MultiSelectOptionSetControl>>;
+    form.ui.controls.get('activities1').getAttribute().setValue([1]);
+    form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.get('activities1').getOptions();
     const mobile = form.getControl('mobilephone1');
     type MobileType = Expect<Equal<typeof mobile, Xrm.Controls.StringControl>>;
     mobile.setDisabled(true);
@@ -82,8 +95,19 @@ test('normalizes Dataverse form JSON, separates control and attribute names, and
     formjson: JSON.stringify({ Tabs: wrapped(tab), FormLibraries: ['omitted'] }),
   };
   const snapshot = normalizeMetadata({ ...source, selection: { ...source.selection, names: [...source.selection.names] } }, [raw], {
-    contact: [{ LogicalName: 'mobilephone', AttributeType: 'String', Description: 'omitted' }],
+    contact: [
+      { LogicalName: 'mobilephone', AttributeType: 'String', Description: 'omitted' },
+      { LogicalName: 'activities', AttributeType: 'Virtual', AttributeTypeName: { Value: 'MultiSelectPicklistType' } },
+      { LogicalName: 'image', AttributeType: 'Virtual', AttributeTypeName: { Value: 'ImageType' } },
+      { LogicalName: 'legacy', AttributeType: 'Virtual' },
+    ],
   });
+  assert.deepEqual(snapshot.tables[0].attributes, [
+    { name: 'activities', kind: 'MultiSelectPicklistType' },
+    { name: 'image', kind: 'Virtual' },
+    { name: 'legacy', kind: 'Virtual' },
+    { name: 'mobilephone', kind: 'String' },
+  ]);
   assert.deepEqual(snapshot.source, { environment: 'https://example.crm.dynamics.com', selection: { kind: 'entities', names: ['contact'] } });
   assert.deepEqual(snapshot.forms[0].tabs[0].sections[0].controls, [{ name: 'mobilephone1', attribute: 'mobilephone', classId: null }]);
   const serialized = serializeSnapshot(snapshot);

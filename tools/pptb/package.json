@@ -1,6 +1,6 @@
 {
   "name": "@oliverflint/xrmtypesgen-pptb",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "displayName": "Form TypeScript Generator",
   "description": "Generate TypeScript declarations for Dataverse model-driven app forms.",
   "main": "index.html",

@@ -79,6 +79,7 @@ const metadataTypes = new Map<string, AttributeType>([
   ['Lookup', lookupType], ['Customer', lookupType], ['Owner', lookupType], ['PartyList', lookupType],
   ['Money', numberType], ['BigInt', numberType], ['Decimal', numberType], ['Double', numberType], ['Integer', numberType],
   ['Boolean', ['BooleanAttribute', 'BooleanControl']], ['Picklist', choiceType], ['State', choiceType], ['Status', choiceType],
+  ['MultiSelectPicklistType', ['MultiSelectOptionSetAttribute', 'MultiSelectOptionSetControl']],
 ]);
 const classTypes = new Map([
   ['e7a81278-8635-4d9e-8d4d-59480b391c5b', 'GridControl'],
@@ -100,6 +101,7 @@ const boundClasses = new Map<string, readonly string[]>([
   ['5b773807-9fb2-42db-97c3-7a91eff8adff', ['DateControl']],
   ['3ef39988-22bb-4f0b-bbbe-64b5a3748aee', ['OptionSetControl']],
   ['5d68b988-0661-4db2-8597-dd51f98ced69', ['OptionSetControl']],
+  ['4aa28ab7-9c13-4f57-a73d-ad894d048b5f', ['MultiSelectOptionSetControl']],
   ['67fac785-cd58-4f9f-abb3-4b7ddc6ed5ed', ['BooleanControl', 'OptionSetControl']],
   ['b0c6723a-8503-4fd7-bb28-c8a06ac933c2', ['BooleanControl']],
   ['533b9e00-756b-4315-95a0-dc888637ac78', ['NumberControl']],

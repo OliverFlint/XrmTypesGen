@@ -296,7 +296,7 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
     await Promise.all(names.slice(offset, offset + 4).map(async name => {
       attributes[name] = await client.list(resource(
         `EntityDefinitions(LogicalName=${odataString(name)})/Attributes`,
-        { $select: 'LogicalName,AttributeType' },
+        { $select: 'LogicalName,AttributeType,AttributeTypeName' },
       ));
     }));
   }
