@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## CLI 2.0.0-beta.3 and PPTB 0.1.3
+
 ### Added
 
 - The CLI and the Power Platform ToolBox (PPTB) tool generate `Xrm.Attributes.MultiSelectOptionSetAttribute` for multi-select Choices columns and `Xrm.Controls.MultiSelectOptionSetControl` for their native form controls. Recapture older snapshots that stored these columns as `Virtual` to get the new types.
