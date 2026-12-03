@@ -240,7 +240,16 @@ function formQuery(additional?: string): string {
   });
 }
 
-export async function scopedForms(source: Source, client: Dataverse): Promise<RecordData[]> {
+async function resolveSolution(client: Dataverse, name: string): Promise<string> {
+  const solutions = await client.list(resource('solutions', {
+    $select: 'solutionid',
+    $filter: `uniquename eq ${odataString(name)}`,
+  }));
+  if (solutions.length !== 1) throw new Error(`Could not uniquely resolve solution ${name}.`);
+  return guid(solutions[0], 'solutionid');
+}
+
+export async function scopedForms(source: Source, client: Dataverse, solutionId?: string): Promise<RecordData[]> {
   const selection = source.selection;
   if (selection.kind === 'all') return client.list(formQuery());
   if (selection.kind === 'entities') {
@@ -252,14 +261,10 @@ export async function scopedForms(source: Source, client: Dataverse): Promise<Re
     }
     return forms;
   }
-  const solutions = await client.list(resource('solutions', {
-    $select: 'solutionid',
-    $filter: `uniquename eq ${odataString(selection.name)}`,
-  }));
-  if (solutions.length !== 1) throw new Error(`Could not uniquely resolve solution ${selection.name}.`);
+  solutionId ??= await resolveSolution(client, selection.name);
   const components = await client.list(resource('solutioncomponents', {
     $select: 'objectid',
-    $filter: `componenttype eq 60 and _solutionid_value eq ${guid(solutions[0], 'solutionid')}`,
+    $filter: `componenttype eq 60 and _solutionid_value eq ${solutionId}`,
     $orderby: 'solutioncomponentid asc',
   }));
   const ids = [...new Set(components.map(component => guid(component, 'objectid')))].sort();
@@ -271,11 +276,34 @@ export async function scopedForms(source: Source, client: Dataverse): Promise<Re
   return forms;
 }
 
-export async function loadDataverse(source: Source, credentials: Credentials, signal: AbortSignal, report: Report) {
+export async function scopedWebApiTables(source: Source, client: Dataverse, solutionId?: string): Promise<string[]> {
+  const selection = source.selection;
+  if (selection.kind === 'entities') return selection.names;
+  const metadataOptions = { $select: 'LogicalName' };
+  if (selection.kind === 'all') {
+    return (await client.list(resource('EntityDefinitions', metadataOptions))).map(row => field(row, 'LogicalName'));
+  }
+  solutionId ??= await resolveSolution(client, selection.name);
+  const components = await client.list(resource('solutioncomponents', {
+    $select: 'objectid',
+    $filter: `componenttype eq 1 and _solutionid_value eq ${solutionId}`,
+  }));
+  const ids = [...new Set(components.map(component => guid(component, 'objectid')))].sort();
+  const names: string[] = [];
+  for (let offset = 0; offset < ids.length; offset += 25) {
+    const filter = ids.slice(offset, offset + 25).map(id => `MetadataId eq ${id}`).join(' or ');
+    names.push(...(await client.list(resource('EntityDefinitions', { ...metadataOptions, $filter: filter })))
+      .map(row => field(row, 'LogicalName')));
+  }
+  return names;
+}
+
+export async function loadDataverse(source: Source, credentials: Credentials, signal: AbortSignal, report: Report, webApi = false) {
   const token = await createTokenProvider(source.environment, credentials, signal, report);
   const client = new Dataverse(source.environment, token, signal, report);
   report('Reading forms from Dataverse.');
-  const candidates = await scopedForms(source, client);
+  const solutionId = source.selection.kind === 'solution' ? await resolveSolution(client, source.selection.name) : undefined;
+  const candidates = await scopedForms(source, client, solutionId);
   const formById = new Map<string, RecordData>();
   for (const form of candidates) {
     const id = guid(form, 'formid');
@@ -283,22 +311,25 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
     formById.set(id, form);
   }
   const forms = [...formById.values()];
-  const names = [...new Set(forms.map(form => field(form, 'objecttypecode')))].sort();
+  const formTables = new Set(forms.map(form => field(form, 'objecttypecode')));
   if (source.selection.kind === 'entities') {
     for (const name of source.selection.names) {
-      if (!names.includes(name)) report(`No supported forms were returned for table ${name}.`);
+      if (!formTables.has(name)) report(`No supported forms were returned for table ${name}.`);
     }
   }
-  if (!forms.length) throw new Error('No supported forms were selected.');
+  if (!forms.length && !webApi) throw new Error('No supported forms were selected.');
+  const schemaTables = webApi ? await scopedWebApiTables(source, client, solutionId) : [];
+  const names = [...new Set([...formTables, ...schemaTables])].sort();
 
   report(`Reading attribute metadata for ${names.length} tables.`);
   const attributes: Record<string, RecordData[]> = Object.create(null);
+  const stages: RecordData[] = [];
   for (let offset = 0; offset < names.length; offset += 4) {
     await Promise.all(names.slice(offset, offset + 4).map(async name => {
       const path = `EntityDefinitions(LogicalName=${odataString(name)})/Attributes`;
       const rows = await client.list(resource(
         path,
-        { $select: 'LogicalName,AttributeType,AttributeTypeName' },
+        { $select: 'LogicalName,AttributeType,AttributeTypeName,IsValidForRead,IsValidForCreate,IsValidForUpdate' },
       ));
       const kinds = new Set(rows.map(attributeKind));
       const optionSets = new Map<unknown, unknown>();
@@ -320,6 +351,12 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
       attributes[name] = rows.map(row => ({
         ...row, OptionSet: optionSets.get(row.LogicalName), Targets: lookupTargets.get(row.LogicalName),
       }));
+      if (forms.some(form => form.type === 2 && form.objecttypecode === name)) {
+        stages.push(...await client.list(resource('processstages', {
+          $select: 'primaryentitytypecode,clientdata',
+          $filter: `primaryentitytypecode eq ${odataString(name)} and processid/category eq 4 and processid/statecode eq 1`,
+        })));
+      }
     }));
   }
   const ids = referencedQuickViewIds(forms);
@@ -331,5 +368,5 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
       $filter: `type eq 6 and (${filter})`,
     })));
   }
-  return { forms, attributes, quickViews };
+  return { forms, attributes, quickViews, stages };
 }

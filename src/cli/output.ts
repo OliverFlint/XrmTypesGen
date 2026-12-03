@@ -25,6 +25,7 @@ function safePath(path: string): string {
   const unsafe = /[\u0000-\u001f<>:"\\|?*]/u;
   const reserved = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu;
   const parts = path.split('/');
+  if (path === 'Xrm/Choices.ts' || path === 'Xrm/WebApi.d.ts') return path;
   if (parts.slice(0, 2).join('/') !== 'Xrm/Forms' || parts.length !== 5 ||
       !path.endsWith('.d.ts') || parts.some(part =>
         !part || part === '.' || part === '..' || /[. ]$/u.test(part) ||

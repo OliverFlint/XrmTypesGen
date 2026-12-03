@@ -4,7 +4,9 @@
   "private": true,
   "description": "Contact form examples for the XrmTypesGen v2 CLI.",
   "scripts": {
-    "generate": "node ../../dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types",
+    "generate": "node ../../dist/cli/index.js generate --snapshot-in ../../test/fixtures/contact-example.snapshot.json --out types",
+    "generate:webapi": "node ../../dist/cli/index.js generate --snapshot-in ../../test/fixtures/contact-example.snapshot.json --out types --web-api",
+    "generate:live": "node ../../dist/cli/index.js generate --snapshot-in forms.snapshot.json --out types --web-api",
     "check": "tsc -p ."
   },
   "license": "MIT",
@@ -14,6 +16,6 @@
   "devDependencies": {
     "@types/xrm": "^9.0.97",
     "typescript": "~5.9.3",
-    "xrmtypesgen": "2.0.0-beta.2"
+    "xrmtypesgen": "2.0.0-beta.5"
   }
 }

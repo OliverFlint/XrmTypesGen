@@ -178,13 +178,26 @@ test('normalizes Dataverse form JSON, separates control and attribute names, and
     Id: 'sample_quickview', ClassId: '5c5600e0-1d6e-4205-a272-be80da87fd42',
     Parameters: wrapped({ Name: 'QuickForms', Value: `<QuickFormIds><QuickFormId entityname="contact">{${quickId}}</QuickFormId></QuickFormIds>` }),
   } };
-  const parent = { ...raw, formjson: JSON.stringify({ Tabs: wrapped({
-    ...tab, Columns: wrapped({ Sections: wrapped({ ...section, Rows: wrapped({ Cells: wrapped(grid, quick) }) }) }),
-  }) }) };
+  const parent = { ...raw, formjson: JSON.stringify({
+    Header: { Controls: wrapped({ ...control.Control, Id: 'header_mobilephone' }) },
+    Tabs: wrapped({
+      ...tab, Columns: wrapped({ Sections: wrapped({ ...section, Rows: wrapped({ Cells: wrapped(grid, quick) }) }) }),
+    }),
+  }) };
   assert.deepEqual(referencedQuickViewIds([parent]), [quickId]);
-  const withQuickView = normalizeMetadata(snapshot.source, [parent], { contact: [] }, [{ ...raw, formid: quickId }]);
+  const withQuickView = normalizeMetadata(snapshot.source, [parent], { contact: [{
+    LogicalName: 'sample_choice', AttributeType: 'Picklist', IsValidForRead: true, IsValidForUpdate: true,
+    OptionSet: { Options: [{ Value: 1, Label: { UserLocalizedLabel: { Label: 'Example choice' } } }] },
+  }] }, [{ ...raw, formid: quickId }], [{
+    primaryentitytypecode: 'contact',
+    clientdata: JSON.stringify({ Steps: [{ Field: { AttributeName: 'mobilephone' } }] }),
+  }]);
   const [normalizedGrid, normalizedQuick] = withQuickView.forms[0].tabs[0].sections[0].controls;
   assert.equal(normalizedGrid.entityName, 'contact');
+  assert.equal(withQuickView.forms[0].header?.[0].name, 'header_mobilephone');
+  assert.deepEqual(withQuickView.tables[0].processFields, ['mobilephone']);
+  assert.deepEqual(withQuickView.tables[0].attributes[0].optionLabels, [{ value: 1, label: 'Example choice' }]);
+  assert.deepEqual(withQuickView.tables[0].attributes[0].webApi, { read: true, create: false, update: true });
   assert.deepEqual(normalizedQuick.quickViewControls, [{ name: 'mobilephone1', attribute: 'mobilephone', classId: null }]);
   assert.deepEqual(parseSnapshot(serializeSnapshot(withQuickView)), withQuickView);
 

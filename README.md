@@ -58,6 +58,24 @@ For handlers that use generated types for Main and Quick Create forms, see the [
 
 For Choice and Choices columns, the generated attribute types accept only the numeric option values in the captured Dataverse metadata. The same types are available through `getAttribute()` on the native controls. Recapture older snapshots to include option values.
 
+When the snapshot includes localized option labels, the generator also writes an importable TypeScript module at `Xrm/Choices.ts`. For example, `choices.contact.preferredcontactmethodcode.Email` is the numeric Dataverse option value. The module uses the labels captured for the connected user and adds suffixes where generated names collide.
+
+Form header controls are available through the same named lookups as body controls. Main forms also expose nullable `header_process_…` lookups for columns found in captured business process stages.
+
+## Generate typed Web API interfaces
+
+Add `--web-api` to a CLI generation command, or select **Include typed Web API declarations** in PPTB. Then use the generated interface in your TypeScript code.
+
+```ts
+const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
+const contact = await api.retrieveRecord('contact', id, '?$select=firstname');
+await api.updateRecord('contact', id, { firstname: 'Ada' });
+```
+
+Web API generation reads the full column metadata for the selected tables, including tables without Main or Quick Create forms. With a solution scope it includes the solution's table components and tables of its selected forms. With `--all` it discovers tables directly from the environment. Replay uses the table schemas already stored in the snapshot, so recapture a form-scoped snapshot with `--web-api` to include tables it missed.
+
+The interface covers supported scalar columns and uses Dataverse read, create, and update metadata. Retrieved properties are optional because the result depends on the request's projection. Lookup IDs are available on reads. Use the base API for relationship writes and expanded records.
+
 ## Recover interrupted generation
 
 If the CLI reports an interrupted transaction, confirm no generator process is still using the output directory. Keep a copy of the directory and inspect `.xrmtypesgen-transaction.json`. Each entry lists the old and intended SHA-256 hashes and the backup path for a file that existed before generation.

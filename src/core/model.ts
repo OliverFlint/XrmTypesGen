@@ -13,7 +13,11 @@ export type Control = {
 };
 export type Section = { name: string | null; controls: Control[] };
 export type Tab = { name: string | null; sections: Section[] };
-export type Attribute = { name: string; kind: string; options?: number[]; targets?: string[] };
+export type Attribute = {
+  name: string; kind: string; options?: number[]; targets?: string[];
+  optionLabels?: { value: number; label: string }[];
+  webApi?: { read: boolean; create: boolean; update: boolean };
+};
 export const lookupKinds: ReadonlySet<unknown> = new Set(['Lookup', 'Customer', 'Owner', 'PartyList']);
 export const choiceMetadataTypes = new Map([
   ['Picklist', 'PicklistAttributeMetadata'],
@@ -30,12 +34,12 @@ export function attributeKind(row: Record<string, unknown>): unknown {
   }
   return row.AttributeType;
 }
-export type Form = { id: string; table: string; kind: 'main' | 'quickcreate'; name: string; tabs: Tab[] };
+export type Form = { id: string; table: string; kind: 'main' | 'quickcreate'; name: string; tabs: Tab[]; header?: Control[] };
 export type Snapshot = {
   version: 1;
   source: Source;
   forms: Form[];
-  tables: { name: string; attributes: Attribute[] }[];
+  tables: { name: string; attributes: Attribute[]; processFields?: string[] }[];
 };
 
 export function compare(left: string, right: string): number {
@@ -133,6 +137,7 @@ function readForm(input: unknown, path: string): Form {
     table: logicalName(form.table, `${key}.table`),
     kind: form.kind,
     name: string(form.name, `${key}.name`),
+    ...(form.header === undefined ? {} : { header: readControls(form.header, `${key}.header`) }),
     tabs: list(form.tabs, `${key}.tabs`).map((entry, tabIndex) => {
       const tabPath = `${key}.tabs[${tabIndex}]`;
       const tab = record(entry, tabPath);
@@ -165,7 +170,6 @@ function validateSnapshot(input: unknown): Snapshot {
   const source = readSource(snapshot.source);
   const forms = uniqueSorted(list(snapshot.forms, 'forms').map((form, index) => readForm(form, `forms[${index}]`)),
     (form) => form.id, 'forms');
-  if (forms.length === 0) throw new Error('The selection has no supported forms.');
   const tables = uniqueSorted(list(snapshot.tables, 'tables').map((entry, index) => {
     const tablePath = `tables[${index}]`;
     const table = record(entry, tablePath);
@@ -176,6 +180,12 @@ function validateSnapshot(input: unknown): Snapshot {
       const attributeName = logicalName(attribute.name, `${attributePath}.name`);
       const kind = string(attribute.kind, `${attributePath}.kind`);
       const normalized: Attribute = { name: attributeName, kind };
+      if (attribute.webApi !== undefined) {
+        const flags = record(attribute.webApi, `${attributePath}.webApi`);
+        const { read, create, update } = flags;
+        if (typeof read !== 'boolean' || typeof create !== 'boolean' || typeof update !== 'boolean') invalid(`${attributePath}.webApi`);
+        normalized.webApi = { read, create, update };
+      }
       if (attribute.targets !== undefined) {
         const targetPath = `${attributePath}.targets`;
         const targets = list(attribute.targets, targetPath).map((target, index) =>
@@ -188,18 +198,33 @@ function validateSnapshot(input: unknown): Snapshot {
         if (typeof value !== 'number' || !Number.isSafeInteger(value)) invalid(`${optionPath}[${index}]`);
         return value;
       });
+      if (attribute.optionLabels !== undefined) {
+        const labelPath = `${attributePath}.optionLabels`;
+        normalized.optionLabels = uniqueSorted(list(attribute.optionLabels, labelPath).map((entry, index) => {
+          const label = record(entry, `${labelPath}[${index}]`);
+          if (typeof label.value !== 'number' || !options.includes(label.value)) invalid(`${labelPath}[${index}].value`);
+          return { value: label.value, label: string(label.label, `${labelPath}[${index}].label`) };
+        }), entry => String(entry.value), labelPath);
+      }
       return { ...normalized, options: [...new Set(options)].sort((left, right) => left - right) };
     }), (attribute) => attribute.name, `table ${name}.attributes`);
-    return { name, attributes };
+    if (table.processFields === undefined) return { name, attributes };
+    const processPath = `${tablePath}.processFields`;
+    const processFields = list(table.processFields, processPath)
+      .map((field, index) => logicalName(field, `${processPath}[${index}]`));
+    return { name, attributes, processFields: [...new Set(processFields)].sort(compare) };
   }), (table) => table.name, 'tables');
-  const selectedTables = new Set(forms.map((form) => form.table));
-  if (tables.length !== selectedTables.size || tables.some((table) => !selectedTables.has(table.name))) {
-    invalid('snapshot tables must match the form tables');
+  const capturedTables = new Set(tables.map(table => table.name));
+  if (forms.some(form => !capturedTables.has(form.table))) {
+    invalid('snapshot tables must match the form tables or include additional tables');
+  }
+  if (!forms.length && !tables.some(table => table.attributes.some(attribute => attribute.webApi))) {
+    throw new Error('The selection has no supported forms or Web API table metadata.');
   }
   if (source.selection.kind === 'entities') {
     const names = new Set(source.selection.names);
-    for (const table of selectedTables) {
-      if (!names.has(table)) invalid(`form table ${table} outside the selection`);
+    for (const table of capturedTables) {
+      if (!names.has(table)) invalid(`table ${table} outside the selection`);
     }
   }
   return { version: 1, source, forms, tables };
@@ -231,14 +256,38 @@ export const quickViewClasses = [
 ] as const;
 const quickViewClassIds: ReadonlySet<string> = new Set(quickViewClasses);
 
-function formTabs(formJson: unknown, path: string, quickViews?: (ids: string[]) => Control[] | undefined): Tab[] {
+function formControl(control: Record<string, unknown>, controlPath: string,
+  quickViews?: (ids: string[]) => Control[] | undefined): Control[] {
+  if (control.Id == null || control.Id === '') return [];
+  const parameters = control.Parameters == null ? [] : children(control, 'Parameters', controlPath);
+  const target = parameters.find(parameter => parameter.Name === 'TargetEntityType')?.Value;
+  const entityName = typeof target === 'string' && /^[a-z][a-z0-9_]*$/.test(target) ? target : undefined;
+  const classId = control.ClassId == null || control.ClassId === '' ? null :
+    identifier(string(control.ClassId, `${controlPath}.ClassId`).replace(/^\{(.*)\}$/, '$1'), `${controlPath}.ClassId`);
+  const quickForms = parameters.find(parameter => parameter.Name === 'QuickForms')?.Value;
+  const ids = classId && quickViewClassIds.has(classId) && typeof quickForms === 'string'
+    ? [...quickForms.replace(/&lt;/g, '<').replace(/&gt;/g, '>').matchAll(/<QuickFormId\b[^>]*>\s*\{?([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\}?\s*<\/QuickFormId>/gi)]
+      .map(match => match[1].toLowerCase())
+    : [];
+  const quickViewControls = ids.length ? quickViews?.([...new Set(ids)]) : undefined;
+  return [{
+    name: string(control.Id, `${controlPath}.Id`),
+    attribute: control.DataFieldName == null || control.DataFieldName === '' ? null :
+      logicalName(control.DataFieldName, `${controlPath}.DataFieldName`),
+    classId,
+    ...(entityName ? { entityName } : {}),
+    ...(quickViewControls ? { quickViewControls } : {}),
+  }];
+}
+
+function formTabs(formJson: unknown, path: string, quickViews?: (ids: string[]) => Control[] | undefined): { tabs: Tab[]; header?: Control[] } {
   let form: Record<string, unknown>;
   try {
     form = record(JSON.parse(string(formJson, `${path}.formjson`)), `${path}.formjson`);
   } catch {
     throw new Error(`Invalid form JSON for ${path}.`);
   }
-  return children(form, 'Tabs', path).map((tab, tabIndex) => {
+  const tabs = children(form, 'Tabs', path).map((tab, tabIndex) => {
     const tabPath = `${path}.Tabs[${tabIndex}]`;
     return {
       name: layoutName(tab.Name, `${tabPath}.Name`),
@@ -252,26 +301,7 @@ function formTabs(formJson: unknown, path: string, quickViews?: (ids: string[]) 
               const controlPath = `${rowPath}.Cells[${cellIndex}].Control`;
               if (cell.Control == null) return [];
               const control = record(cell.Control, controlPath);
-              if (control.Id == null || control.Id === '') return [];
-              const parameters = control.Parameters == null ? [] : children(control, 'Parameters', controlPath);
-              const target = parameters.find(parameter => parameter.Name === 'TargetEntityType')?.Value;
-              const entityName = typeof target === 'string' && /^[a-z][a-z0-9_]*$/.test(target) ? target : undefined;
-              const classId = control.ClassId == null || control.ClassId === '' ? null :
-                identifier(string(control.ClassId, `${controlPath}.ClassId`).replace(/^\{(.*)\}$/, '$1'), `${controlPath}.ClassId`);
-              const quickForms = parameters.find(parameter => parameter.Name === 'QuickForms')?.Value;
-              const ids = classId && quickViewClassIds.has(classId) && typeof quickForms === 'string'
-                ? [...quickForms.replace(/&lt;/g, '<').replace(/&gt;/g, '>').matchAll(/<QuickFormId\b[^>]*>\s*\{?([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\}?\s*<\/QuickFormId>/gi)]
-                  .map(match => match[1].toLowerCase())
-                : [];
-              const quickViewControls = ids.length ? quickViews?.([...new Set(ids)]) : undefined;
-              return [{
-                name: string(control.Id, `${controlPath}.Id`),
-                attribute: control.DataFieldName == null || control.DataFieldName === '' ? null :
-                  logicalName(control.DataFieldName, `${controlPath}.DataFieldName`),
-                classId,
-                ...(entityName ? { entityName } : {}),
-                ...(quickViewControls ? { quickViewControls } : {}),
-              }];
+              return formControl(control, controlPath, quickViews);
             });
           });
           return { name: layoutName(section.Name, `${sectionPath}.Name`), controls };
@@ -279,6 +309,12 @@ function formTabs(formJson: unknown, path: string, quickViews?: (ids: string[]) 
       }),
     };
   });
+  if (form.Header == null) return { tabs };
+  const headerPath = `${path}.Header`;
+  const header = record(form.Header, headerPath);
+  const controls = header.Controls == null ? [] : children(header, 'Controls', headerPath)
+    .flatMap((control, index) => formControl(control, `${headerPath}.Controls[${index}]`, quickViews));
+  return controls.length ? { tabs, header: controls } : { tabs };
 }
 
 export function referencedQuickViewIds(rawForms: readonly unknown[]): string[] {
@@ -298,12 +334,32 @@ export function normalizeMetadata(
   rawForms: readonly unknown[],
   attributes: Readonly<Record<string, readonly unknown[]>>,
   rawQuickViews: readonly unknown[] = [],
+  rawStages: readonly unknown[] = [],
 ): Snapshot {
+  const stagesByTable = new Map<string, Set<string>>();
+  for (const entry of rawStages) {
+    const stage = record(entry, 'process stage');
+    if (typeof stage.primaryentitytypecode !== 'string' || typeof stage.clientdata !== 'string') continue;
+    let data: unknown;
+    try { data = JSON.parse(stage.clientdata); } catch { continue; }
+    const fields = stagesByTable.get(stage.primaryentitytypecode) ?? new Set<string>();
+    const pending = [data];
+    while (pending.length) {
+      const step = pending.pop();
+      if (!step || typeof step !== 'object') continue;
+      if ('Field' in step && step.Field && typeof step.Field === 'object' && 'AttributeName' in step.Field) {
+        const name = step.Field.AttributeName;
+        if (typeof name === 'string' && /^[a-z][a-z0-9_]*$/.test(name)) fields.add(name);
+      }
+      for (const value of Object.values(step)) if (value && typeof value === 'object') pending.push(value);
+    }
+    stagesByTable.set(stage.primaryentitytypecode, fields);
+  }
   const quickViews = new Map(rawQuickViews.map(entry => {
     const form = record(entry, 'quick view form');
     const id = identifier(form.formid, 'quick view form ID');
     const controls = formTabs(form.formjson, `quick view form ${id}`)
-      .flatMap(tab => tab.sections.flatMap(section => section.controls));
+      .tabs.flatMap(tab => tab.sections.flatMap(section => section.controls));
     return [id, controls];
   }));
   const forms = rawForms.map((entry, index) => {
@@ -316,7 +372,7 @@ export function normalizeMetadata(
       table: logicalName(form.objecttypecode, `${path}.objecttypecode`),
       kind: form.type === 2 ? 'main' : 'quickcreate',
       name: string(form.name, `${path}.name`),
-      tabs: formTabs(form.formjson, path, ids => {
+      ...formTabs(form.formjson, path, ids => {
         if (ids.some(id => !quickViews.has(id))) return undefined;
         const layouts = ids.map(id => quickViews.get(id)!);
         return layouts[0].filter(control => layouts.every(layout =>
@@ -325,21 +381,33 @@ export function normalizeMetadata(
       }),
     };
   });
-  const tables = [...new Set(forms.map((form) => form.table))].map((name) => {
+  const tableNames = new Set([...forms.map(form => form.table), ...Object.keys(attributes)]);
+  const tables = [...tableNames].map((name) => {
     const path = `table ${name}.attributes`;
     const rows = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
-    return { name, attributes: list(rows, path).map((entry, index) => {
+    const fields = stagesByTable.get(name);
+    return { name, ...(fields?.size ? { processFields: [...fields] } : {}), attributes: list(rows, path).map((entry, index) => {
       const row = record(entry, `${path}[${index}]`);
       const kind = attributeKind(row);
-      const attribute = { name: row.LogicalName, kind };
+      const attribute = {
+        name: row.LogicalName, kind,
+        ...([row.IsValidForRead, row.IsValidForCreate, row.IsValidForUpdate].some(flag => typeof flag === 'boolean') ? {
+            webApi: { read: row.IsValidForRead === true, create: row.IsValidForCreate === true, update: row.IsValidForUpdate === true },
+          } : {}),
+      };
       if (lookupKinds.has(kind) && row.Targets != null) return { ...attribute, targets: row.Targets };
       const optionSet = row.OptionSet;
       if (optionSet === null || typeof optionSet !== 'object' || !('Options' in optionSet)) {
         return attribute;
       }
       const options = list(optionSet.Options, `${path}[${index}].OptionSet.Options`).map((option, optionIndex) =>
-        record(option, `${path}[${index}].OptionSet.Options[${optionIndex}]`).Value);
-      return { name: row.LogicalName, kind, options };
+        record(option, `${path}[${index}].OptionSet.Options[${optionIndex}]`));
+      const optionLabels = options.flatMap(option => {
+        const label = option.Label as { UserLocalizedLabel?: { Label?: unknown } } | null | undefined;
+        const text = label?.UserLocalizedLabel?.Label;
+        return typeof text === 'string' && text.trim() ? [{ value: option.Value, label: text }] : [];
+      });
+      return { ...attribute, options: options.map(option => option.Value), ...(optionLabels.length ? { optionLabels } : {}) };
     }) };
   });
   return validateSnapshot({ version: 1, source, forms, tables });

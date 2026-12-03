@@ -30,6 +30,7 @@ Output
   --out <directory>       Declarations directory (default: types)
   --snapshot-out <file>   Also save a live metadata snapshot to a new file
   --check                 Exit 3 when existing output would change
+  --web-api               Generate opt-in typed Xrm.WebApi interfaces
   --prune                 Delete stale declarations owned by this selection
   -h, --help              Show help
   -V, --version           Show version
@@ -47,6 +48,7 @@ const optionDefinitions = {
   'snapshot-in': { type: 'string' },
   'snapshot-out': { type: 'string' },
   check: { type: 'boolean' },
+  'web-api': { type: 'boolean' },
   prune: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const;
@@ -185,11 +187,14 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
   } else {
     const { source, credentials } = liveConfig(values);
     if (snapshotOut) await checkSnapshotDestination(snapshotOut);
-    const { forms, attributes, quickViews } = await loadDataverse(source, credentials, signal, report);
-    snapshot = normalizeMetadata(source, forms, attributes, quickViews);
+    const { forms, attributes, quickViews, stages } = await loadDataverse(source, credentials, signal, report, values['web-api']);
+    snapshot = normalizeMetadata(source, forms, attributes, quickViews, stages);
   }
 
-  const plan = planDeclarations(snapshot);
+  const plan = planDeclarations(snapshot, { webApi: values['web-api'] });
+  if (!snapshot.forms.length && !values['web-api']) {
+    throw new UsageError('This snapshot contains table schemas only. Use --web-api to generate types.');
+  }
   for (const diagnostic of plan.diagnostics) report(diagnostic);
   signal.throwIfAborted();
   const result = await applyOutput(output, plan.files, snapshot.source, { check: !!values.check, prune: !!values.prune });
@@ -208,7 +213,8 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
     return 3;
   }
   for (const path of result.stale) report(`Stale declaration: ${path}`);
-  report(`${plan.files.length} form declarations, ${result.changed.length} files changed${snapshotOut ? ', snapshot saved' : ''}.`);
+  const supplemental = plan.files.length - snapshot.forms.length;
+  report(`${snapshot.forms.length} form declarations${supplemental ? `, ${supplemental} shared ${supplemental === 1 ? 'file' : 'files'}` : ''}, ${result.changed.length} files changed${snapshotOut ? ', snapshot saved' : ''}.`);
   return 0;
 }
 

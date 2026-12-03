@@ -119,4 +119,5 @@ dist
 .vscode/
 /types/
 /examples/contact/types/
+/examples/contact/forms.snapshot.json
 /tools/pptb/.test-output/

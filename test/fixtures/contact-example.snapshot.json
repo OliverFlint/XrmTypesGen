@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "source": {
+    "environment": "https://example.crm.dynamics.com",
+    "selection": {
+      "kind": "entities",
+      "names": [
+        "contact"
+      ]
+    }
+  },
+  "forms": [
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "table": "contact",
+      "kind": "main",
+      "name": "Contact",
+      "tabs": [
+        {
+          "name": "SUMMARY_TAB",
+          "sections": [
+            {
+              "name": "CUSTOMER_DETAILS_TAB",
+              "controls": [
+                {
+                  "name": "parentcustomerid",
+                  "attribute": "parentcustomerid",
+                  "classId": "270bd3db-d9af-4782-9025-509e298dec0a"
+                },
+                {
+                  "name": "subgrid_Entitlement",
+                  "attribute": null,
+                  "classId": "e7a81278-8635-4d9e-8d4d-59480b391c5b",
+                  "entityName": "entitlement"
+                },
+                {
+                  "name": "contactquickform",
+                  "attribute": "parentcustomerid",
+                  "classId": "5c5600e0-1d6e-4205-a272-be80da87fd42",
+                  "quickViewControls": [
+                    {
+                      "name": "emailaddress1",
+                      "attribute": "emailaddress1",
+                      "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "CONTACT_INFORMATION",
+              "controls": [
+                {
+                  "name": "birthdate",
+                  "attribute": "birthdate",
+                  "classId": "5b773807-9fb2-42db-97c3-7a91eff8adff"
+                },
+                {
+                  "name": "mobilephone",
+                  "attribute": "mobilephone",
+                  "classId": "f9a8a302-114e-466a-b582-6771b2ae0d92"
+                },
+                {
+                  "name": "preferredcontactmethodcode",
+                  "attribute": "preferredcontactmethodcode",
+                  "classId": "3ef39988-22bb-4f0b-bbbe-64b5a3748aee"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "DETAILS_TAB",
+          "sections": [
+            {
+              "name": "SUMMARY_TAB_section_7",
+              "controls": [
+                {
+                  "name": "mobilephone",
+                  "attribute": "mobilephone",
+                  "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d"
+                }
+              ]
+            },
+            {
+              "name": "CONTACT_PREFERENCES",
+              "controls": [
+                {
+                  "name": "preferredcontactmethodcode",
+                  "attribute": "preferredcontactmethodcode",
+                  "classId": "3ef39988-22bb-4f0b-bbbe-64b5a3748aee"
+                },
+                {
+                  "name": "donotemail",
+                  "attribute": "donotemail",
+                  "classId": "67fac785-cd58-4f9f-abb3-4b7ddc6ed5ed"
+                },
+                {
+                  "name": "sample_interests",
+                  "attribute": "sample_interests",
+                  "classId": "4aa28ab7-9c13-4f57-a73d-ad894d048b5f"
+                },
+                {
+                  "name": "sample_custom",
+                  "attribute": null,
+                  "classId": "f9a8a302-114e-466a-b582-6771b2ae0d92"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "header": [
+        {
+          "name": "header_ownerid",
+          "attribute": "ownerid",
+          "classId": "270bd3db-d9af-4782-9025-509e298dec0a"
+        },
+        {
+          "name": "header_mobilephone",
+          "attribute": "mobilephone",
+          "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d"
+        }
+      ]
+    },
+    {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "table": "contact",
+      "kind": "quickcreate",
+      "name": "Contact Quick Create",
+      "tabs": [
+        {
+          "name": "tab_1",
+          "sections": [
+            {
+              "name": "tab_1_column_1_section_1",
+              "controls": [
+                {
+                  "name": "firstname",
+                  "attribute": "firstname",
+                  "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "name": "contact",
+      "attributes": [
+        {
+          "name": "birthdate",
+          "kind": "DateTime"
+        },
+        {
+          "name": "firstname",
+          "kind": "String",
+          "webApi": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        {
+          "name": "mobilephone",
+          "kind": "String",
+          "webApi": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        {
+          "name": "parentcustomerid",
+          "kind": "Customer",
+          "targets": [
+            "account",
+            "contact"
+          ]
+        },
+        {
+          "name": "lastname",
+          "kind": "String",
+          "webApi": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        {
+          "name": "ownerid",
+          "kind": "Owner",
+          "targets": [
+            "systemuser",
+            "team"
+          ]
+        },
+        {
+          "name": "donotemail",
+          "kind": "Boolean"
+        },
+        {
+          "name": "preferredcontactmethodcode",
+          "kind": "Picklist",
+          "options": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "optionLabels": [
+            {
+              "value": 2,
+              "label": "Email"
+            }
+          ],
+          "webApi": {
+            "read": true,
+            "create": true,
+            "update": true
+          }
+        },
+        {
+          "name": "sample_interests",
+          "kind": "MultiSelectPicklistType",
+          "options": [
+            100000000,
+            100000001
+          ]
+        }
+      ],
+      "processFields": [
+        "mobilephone"
+      ]
+    }
+  ]
+}

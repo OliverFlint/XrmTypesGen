@@ -26,7 +26,7 @@ Generate declarations from the Contact example snapshot and compile the handlers
 
 ```sh
 npm run build
-npm --prefix examples/contact run generate
+npm --prefix examples/contact run generate:webapi
 npm --prefix examples/contact run check
 ```
 

@@ -21,6 +21,7 @@ const lookupOptions = element('scope-options');
 const lookupHint = element('scope-hint');
 const selectedItems = element('scope-selected');
 const generate = element<HTMLButtonElement>('generate');
+const includeWebApi = element<HTMLInputElement>('web-api');
 const copyCli = element<HTMLButtonElement>('copy-cli');
 const cancel = element<HTMLButtonElement>('cancel');
 const status = element('status');
@@ -39,10 +40,17 @@ const dataverse = window.dataverseAPI;
 const host: Host = {
   getConnection: () => toolbox.connections.getConnection(0),
   tableMetadata: table => dataverse.getEntityMetadata(table, true, ['ObjectTypeCode'], 0),
+  tableMetadataById: id => dataverse.getEntityMetadata(id, false, ['LogicalName'], 0),
   query: fetchXml => dataverse.fetchXmlQuery(fetchXml, 0, {
     Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords"',
   }),
-  attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'AttributeType', 'AttributeTypeName'], 0),
+  attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', [
+    'LogicalName', 'AttributeType', 'AttributeTypeName', 'IsValidForRead', 'IsValidForCreate', 'IsValidForUpdate',
+  ], 0),
+  processStages: table => dataverse.fetchXmlQuery(
+    `<fetch><entity name="processstage"><attribute name="primaryentitytypecode"/><attribute name="clientdata"/><filter><condition attribute="primaryentitytypecode" operator="eq" value="${table}"/></filter><link-entity name="workflow" from="workflowid" to="processid"><filter><condition attribute="category" operator="eq" value="4"/><condition attribute="statecode" operator="eq" value="1"/></filter></link-entity></entity></fetch>`,
+    0,
+  ),
   choiceOptions: (table, name, metadataType) => dataverse.getEntityRelatedMetadata(
     table, `Attributes(LogicalName='${name}')/Microsoft.Dynamics.CRM.${metadataType}/OptionSet`, ['Options'], 0,
   ),
@@ -282,7 +290,8 @@ copyCli.addEventListener('click', async () => {
       throw new Error('The connection changed. Select the scope again before copying.');
     }
     if (copyCli.disabled) return;
-    await toolbox.utils.copyToClipboard(buildCliCommand(current.url, currentScope()));
+    const command = buildCliCommand(current.url, currentScope());
+    await toolbox.utils.copyToClipboard(includeWebApi.checked ? `${command} --web-api` : command);
     message('CLI command copied. Sign in with az login if needed.');
   } catch (error) {
     message(error instanceof Error ? error.message : 'Could not copy the CLI command.', true);
@@ -309,6 +318,7 @@ scopeForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (!connection || activeRun || chosenOptions.size === 0) return;
   const selected = connection;
+  const webApi = includeWebApi.checked;
   const run = new AbortController();
   invalidate();
   activeRun = run;
@@ -322,10 +332,10 @@ scopeForm.addEventListener('submit', async event => {
         log.push(text);
         message(text);
       }
-    });
+    }, webApi);
     if (activeRun !== run) return;
-    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews);
-    const plan = planDeclarations(snapshot);
+    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews, result.stages);
+    const plan = planDeclarations(snapshot, { webApi });
     const warnings = [...result.diagnostics, ...plan.diagnostics];
     const summary = `Generated ${plan.files.length} declaration ${plan.files.length === 1 ? 'file' : 'files'}.`;
     log.push(...warnings.map(warning => `Warning: ${warning}`), summary);

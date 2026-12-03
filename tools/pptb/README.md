@@ -18,6 +18,8 @@ PPTB Desktop 1.2.7 or later is required. [PPTB installation guide](https://docs.
 
 Solution scope includes Main and Quick Create forms listed as components of the selected solution. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
 
+Select **Include typed Web API declarations** to export the optional `Xrm.Ext.WebApi.Client` interface from the full schemas of the selected tables, including tables without supported forms. For a solution, this includes its table components and the tables of its selected forms. When captured choice options have labels, the export includes an importable `Xrm/Choices.ts` module.
+
 ## Screenshots
 
 Select generated declarations in the grid and export them to a folder.

@@ -24,31 +24,60 @@ try {
   assert.match(cli('--help'), /generate/);
   assert(!fs.existsSync(path.join(workspace, 'types')));
 
-  fs.copyFileSync(path.join(repository, 'examples/contact/forms.snapshot.json'), path.join(workspace, 'forms.json'));
+  fs.copyFileSync(path.join(repository, 'test/fixtures/contact-example.snapshot.json'), path.join(workspace, 'forms.json'));
   cli('generate', '--snapshot-in', 'forms.json');
-  cli('generate', '--snapshot-in', 'forms.json', '--check');
+  assert(!fs.existsSync(path.join(workspace, 'types/Xrm/WebApi.d.ts')));
+  cli('generate', '--snapshot-in', 'forms.json', '--web-api');
+  cli('generate', '--snapshot-in', 'forms.json', '--web-api', '--check');
   const declarations = path.join(workspace, 'types/Xrm/Forms/contact/main/Contact.d.ts');
   const quickCreate = path.join(workspace, 'types/Xrm/Forms/contact/quickcreate/ContactQuickCreate.d.ts');
   assert(fs.existsSync(declarations));
   assert(fs.existsSync(quickCreate));
+  const schema = JSON.parse(fs.readFileSync(path.join(workspace, 'forms.json'), 'utf8'));
+  schema.forms = [];
+  fs.writeFileSync(path.join(workspace, 'schema.json'), JSON.stringify(schema));
+  cli('generate', '--snapshot-in', 'schema.json', '--web-api', '--out', 'schema-types');
+  assert.equal(
+    fs.readFileSync(path.join(workspace, 'schema-types/Xrm/WebApi.d.ts'), 'utf8'),
+    fs.readFileSync(path.join(workspace, 'types/Xrm/WebApi.d.ts'), 'utf8'),
+  );
+  assert(!fs.existsSync(path.join(workspace, 'schema-types/Xrm/Forms')));
 
-  for (const file of ['contact.ts', 'quick-create.ts', 'tsconfig.json']) {
+  for (const file of ['contact.ts', 'quick-create.ts', 'webapi.ts', 'tsconfig.json']) {
     fs.copyFileSync(path.join(repository, 'examples/contact', file), path.join(workspace, file));
   }
   fs.writeFileSync(path.join(workspace, 'type-check.ts'), `
 declare const context: Xrm.Events.EventContext;
+import { choices } from './types/Xrm/Choices';
 const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
 const value: Xrm.FormContext = form;
 form.getAttribute('birthdate')?.setValue(new Date());
 // @ts-expect-error Date attributes reject strings.
 form.getAttribute('birthdate')?.setValue('incorrect');
+const method = form.ui.tabs.get('DETAILS_TAB').sections.get('CONTACT_PREFERENCES').controls.get('preferredcontactmethodcode');
 // @ts-expect-error The value is absent from the single-select column.
-form.getControl('preferredcontactmethodcode').getAttribute().setValue(100000000);
+method.getAttribute().setValue(100000000);
 // @ts-expect-error The value is absent from the multi-select column.
 form.getAttribute('sample_interests').setValue([2]);
 // @ts-expect-error Unknown custom controls require narrowing.
 form.getControl('sample_custom').setDisabled(true);
-form.ui.tabs.get('DETAILS_TAB').sections.get('description').controls.get('subgrid_Entitlement').refresh();
+form.getControl('header_mobilephone').getAttribute().setValue('123');
+form.getAttribute('mobilephone').controls.get('header_mobilephone').setDisabled(false);
+const processPhone: Xrm.Controls.StringControl | null = form.getControl('header_process_mobilephone');
+// @ts-expect-error The process flow control can be unavailable.
+form.getControl('header_process_mobilephone').setDisabled(false);
+method.getAttribute().setValue(choices.contact.preferredcontactmethodcode.Email);
+const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
+api.retrieveRecord('contact', 'id', '?$select=mobilephone').then(record => {
+  const phone: string | null | undefined = record.mobilephone;
+});
+api.createRecord('contact', { firstname: 'Ada', preferredcontactmethodcode: choices.contact.preferredcontactmethodcode.Email });
+api.updateRecord('contact', 'id', { mobilephone: '123' });
+// @ts-expect-error Tables outside the captured scope are excluded.
+api.retrieveRecord('account', 'id');
+// @ts-expect-error The data uses the column wire type.
+api.updateRecord('contact', 'id', { mobilephone: 123 });
+form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.get('subgrid_Entitlement').refresh();
 `);
   execFileSync(process.execPath, [
     require.resolve('typescript/bin/tsc'), '--project', workspace,

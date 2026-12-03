@@ -7,8 +7,10 @@ type Connection = { id: string; url: string; name: string; environment: string }
 export interface Host {
   getConnection(): Promise<Connection | null>;
   tableMetadata(table: string): Promise<unknown>;
+  tableMetadataById?(id: string): Promise<unknown>;
   query(fetchXml: string): Promise<QueryResult>;
   attributes(table: string): Promise<QueryResult>;
+  processStages?(table: string): Promise<QueryResult>;
   choiceOptions?(table: string, attribute: string, metadataType: string): Promise<unknown>;
   lookupMetadata?(table: string, attribute: string): Promise<{ Targets?: unknown }>;
 }
@@ -136,6 +138,7 @@ export async function collectMetadata(
   selection: Exclude<Selection, { kind: 'all' }>,
   signal: AbortSignal,
   progress: (message: string) => void,
+  webApi = false,
 ) {
   const environment = environmentOrigin(connection.url);
   const assertConnection = async () => {
@@ -166,6 +169,7 @@ export async function collectMetadata(
 
   let scopeFilter = '';
   let solutionJoin = '';
+  let solutionId: string | undefined;
   const tablesByCode = new Map<number, string>();
   if (selection.kind === 'solution') {
     const result = await checked(() => host.query(
@@ -178,6 +182,7 @@ export async function collectMetadata(
       throw new Error('The host returned an invalid solution identity.');
     }
     solutionJoin = `<link-entity name="solutioncomponent" from="objectid" to="formid" link-type="exists"><filter><condition attribute="componenttype" operator="eq" value="60"/><condition attribute="solutionid" operator="eq" value="${xml(id)}"/></filter></link-entity>`;
+    solutionId = id;
   } else {
     for (const table of selection.names) {
       progress(`Resolving table ${table}…`);
@@ -229,7 +234,7 @@ export async function collectMetadata(
     }
     break;
   }
-  if (!forms.length) throw new Error('No Main or Quick Create forms were found for this selection.');
+  if (!forms.length && !webApi) throw new Error('No Main or Quick Create forms were found for this selection.');
 
   const tables = new Set<string>();
   for (const form of forms) {
@@ -238,6 +243,35 @@ export async function collectMetadata(
       throw new Error('A form has a missing or invalid table logical name.');
     }
     tables.add(table);
+  }
+  const formTables = new Set(tables);
+  if (webApi && selection.kind === 'entities') {
+    for (const name of selection.names) tables.add(name);
+  }
+  if (webApi && solutionId) {
+    const tableById = host.tableMetadataById?.bind(host);
+    if (!tableById) throw new Error('The host cannot resolve table components by metadata ID.');
+    const ids = new Set<string>();
+    for (let page = 1; ; page++) {
+      if (page > MAX_PAGES) throw new Error('The solution exceeded the table component page limit.');
+      const result = await checked(() => host.query(
+        `<fetch count="${PAGE_SIZE}" page="${page}"><entity name="solutioncomponent"><attribute name="objectid"/><order attribute="solutioncomponentid"/><filter><condition attribute="componenttype" operator="eq" value="1"/><condition attribute="solutionid" operator="eq" value="${xml(solutionId)}"/></filter></entity></fetch>`,
+      ));
+      const components = items(result);
+      const count = ids.size;
+      for (const component of components) {
+        const id = property(component, 'objectid');
+        if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Invalid table component ID.');
+        ids.add(id.toLowerCase());
+      }
+      if (property(result, '@Microsoft.Dynamics.CRM.morerecords') === false || components.length < PAGE_SIZE) break;
+      if (ids.size === count) throw new Error('Dataverse repeated a table component page.');
+    }
+    for (const id of ids) {
+      const name = property(await checked(() => tableById(id)), 'LogicalName');
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(name)) throw new Error('Invalid solution table logical name.');
+      tables.add(name);
+    }
   }
   const attributes: Record<string, unknown[]> = Object.create(null);
   for (const table of [...tables].sort()) {
@@ -285,7 +319,15 @@ export async function collectMetadata(
     quickViews.push(...items(result));
   }
   const diagnostics = selection.kind === 'entities' ? selection.names
-    .filter(table => !tables.has(table))
+    .filter(table => !formTables.has(table))
     .map(table => `No Main or Quick Create forms were found for ${table}.`) : [];
-  return { source, forms, attributes, quickViews, diagnostics };
+  const stages: unknown[] = [];
+  const processStages = host.processStages?.bind(host);
+  if (processStages) {
+    for (const table of [...tables].sort()) {
+      if (!forms.some(form => property(form, 'objecttypecode') === table && property(form, 'type') === 2)) continue;
+      stages.push(...items(await checked(() => processStages(table))));
+    }
+  }
+  return { source, forms, attributes, quickViews, stages, diagnostics };
 }

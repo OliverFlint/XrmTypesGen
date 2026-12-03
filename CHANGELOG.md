@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Generate typed form header and nullable business process flow control lookups.
+- Export named Choice constants in an importable TypeScript module when the captured metadata includes option labels.
+- Add opt-in Web API types for retrieving, creating, and updating records using complete table schemas, including tables without supported forms.
+- Add a Contact Web API example and a synthetic fixture for offline generation and packaged CLI checks.
+
 ## CLI 2.0.0-beta.5 and PPTB 0.1.4
 
 ### Added

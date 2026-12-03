@@ -11,7 +11,7 @@ import type { Host } from '../src/host';
 
 const connection = { id: 'host-test', url: 'https://test.crm.dynamics.com/', name: 'Sandbox', environment: 'Dev' };
 const selection = { kind: 'entities', names: ['account'] } as const;
-const form = (id: string) => ({ formid: id, objecttypecode: 'account', formjson: '{"Tabs":{"$values":[]}}' });
+const form = (id: string) => ({ formid: id, type: 2, objecttypecode: 'account', formjson: '{"Tabs":{"$values":[]}}' });
 const cookie = '<cookie page="1"><formid last="one" /></cookie>';
 const continuation = `<cookie pagenumber="2" pagingcookie="${encodeURIComponent(encodeURIComponent(cookie))}" />`;
 const signal = () => new AbortController().signal;
@@ -112,6 +112,7 @@ test('passes the FetchXML continuation and collects columns and choice options',
   const requests: string[] = [];
   const tables: string[] = [];
   const choices: string[][] = [];
+  const stage = { primaryentitytypecode: 'account', clientdata: '{"Steps":[{"Field":{"AttributeName":"name"}}]}' };
   const host: Host = {
     tableMetadata,
     getConnection: async () => connection,
@@ -133,6 +134,10 @@ test('passes the FetchXML continuation and collects columns and choice options',
       choices.push([table, column, metadataType]);
       return { Options: [{ Value: 1 }] };
     },
+    processStages: async table => {
+      assert.equal(table, 'account');
+      return { value: [stage] };
+    },
   };
   const result = await collectMetadata(host, connection, { ...selection, names: ['account'] }, signal(), progress);
   assert.match(requests[0], /attribute="objecttypecode"/);
@@ -140,6 +145,7 @@ test('passes the FetchXML continuation and collects columns and choice options',
   assert.deepEqual(result.forms, [form('one'), form('two')]);
   assert.deepEqual(tables, ['account']);
   assert.deepEqual(choices, [['account', 'industrycode', 'PicklistAttributeMetadata']]);
+  assert.deepEqual(result.stages, [stage]);
   assert.deepEqual(result.attributes.account[1], {
     LogicalName: 'industrycode', AttributeType: 'Picklist', OptionSet: { Options: [{ Value: 1 }] },
   });
@@ -154,6 +160,23 @@ test('refuses an incomplete page and does not load column metadata', async () =>
     attributes: async () => { throw new Error('Unexpected attributes request'); },
   };
   await assert.rejects(collectMetadata(host, connection, { ...selection, names: ['account'] }, signal(), progress), /continuation/);
+});
+
+test('captures selected table schemas for Web API output when no forms match', async () => {
+  const columns = [{ LogicalName: 'name', AttributeType: 'String', IsValidForRead: true }];
+  const host: Host = {
+    tableMetadata,
+    getConnection: async () => connection,
+    query: async () => ({ value: [] }),
+    attributes: async table => {
+      assert.equal(table, 'account');
+      return { value: columns };
+    },
+  };
+  const result = await collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, true);
+  const snapshot = normalizeMetadata(result.source, result.forms, result.attributes);
+  assert.deepEqual(snapshot.forms, []);
+  assert.deepEqual(planDeclarations(snapshot, { webApi: true }).files.map(file => file.path), ['Xrm/WebApi.d.ts']);
 });
 
 test('uses simple paging when the host omits FetchXML annotations', async () => {

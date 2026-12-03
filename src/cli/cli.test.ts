@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Dataverse, scopedForms } from './dataverse';
+import { Dataverse, scopedForms, scopedWebApiTables } from './dataverse';
 import { applyOutput } from './output';
 
 const cli = join(__dirname, 'index.js');
@@ -233,4 +233,19 @@ test('solution discovery reads component pages and filters forms by member IDs',
   });
   const forms = await scopedForms({ environment, selection: { kind: 'solution', name: 'Project' } }, client);
   assert.deepEqual(forms.map(form => form.formid), [firstId, secondId]);
+});
+
+test('Web API discovers solution tables from entity components without querying forms', async () => {
+  const client = new Dataverse(environment, async () => 'test-token', new AbortController().signal, () => {}, async url => {
+    const endpoint = new URL(String(url));
+    if (endpoint.pathname.endsWith('/solutioncomponents')) {
+      assert.equal(endpoint.searchParams.get('$filter'), `componenttype eq 1 and _solutionid_value eq ${firstId}`);
+      return Response.json({ value: [{ objectid: secondId }] });
+    }
+    assert(endpoint.pathname.endsWith('/EntityDefinitions'));
+    assert.equal(endpoint.searchParams.get('$filter'), `MetadataId eq ${secondId}`);
+    return Response.json({ value: [{ LogicalName: 'sample_table' }] });
+  });
+  const names = await scopedWebApiTables({ environment, selection: { kind: 'solution', name: 'Project' } }, client, firstId);
+  assert.deepEqual(names, ['sample_table']);
 });
