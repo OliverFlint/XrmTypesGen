@@ -1,6 +1,6 @@
 # Form TypeScript Generator
 
-Generate TypeScript declarations for Dataverse **Main** and **Quick Create** forms in Power Platform ToolBox. The declarations extend `@types/xrm` so form scripts can use typed attributes, controls, tabs, and sections. The tool shares its generator and snapshot format with the `xrmtypesgen` CLI.
+Generate TypeScript declarations for Dataverse **Main** and **Quick Create** forms in Power Platform ToolBox. The declarations extend `@types/xrm` with typed attributes, controls, tabs, sections, and form headers. The tool shares its generator and snapshot format with the `xrmtypesgen` CLI.
 
 ## Install and connect
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## CLI 2.0.0-beta.6 and PPTB 0.1.5
 
 ### Added
 
