@@ -1,5 +1,12 @@
 # Changelog
 
+## CLI 2.0.0-beta.7 and PPTB 0.1.6
+
+### Fixed
+
+- PPTB uses each table's numeric object type code when querying business process stages, preventing a FetchXML conversion error.
+- PPTB lists `Choices.ts` and `WebApi.d.ts` by filename and identifies them as shared output in the preview.
+
 ## CLI 2.0.0-beta.6 and PPTB 0.1.5
 
 ### Added

@@ -38,19 +38,19 @@
       <div class="workspace">
         <p id="status" role="status" aria-live="polite"></p>
         <section id="preview" aria-labelledby="preview-title" hidden>
-          <h2 id="preview-title">Generated declarations</h2>
+          <h2 id="preview-title">Generated files</h2>
           <div class="actions output-actions">
             <button id="save-selected" class="primary" type="button" disabled>Save selected to folder</button>
             <button id="view-log" type="button">View log</button>
-            <button id="save-archive" type="button">Save all declarations as ZIP</button>
+            <button id="save-archive" type="button">Save all files as ZIP</button>
             <button id="save-snapshot" type="button">Save snapshot</button>
           </div>
           <p id="selection-count" role="status"></p>
-          <div class="declaration-table" tabindex="0" role="region" aria-label="Generated declarations">
+          <div class="declaration-table" tabindex="0" role="region" aria-label="Generated files">
             <table aria-labelledby="preview-title">
               <thead><tr>
-                <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all declarations"></th>
-                <th scope="col">File</th><th scope="col">Table</th><th scope="col">Form type</th>
+                <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all files"></th>
+                <th scope="col">File</th><th scope="col">Table</th><th scope="col">Type</th>
                 <th scope="col">Preview</th>
               </tr></thead>
               <tbody id="declaration-rows"></tbody>

@@ -13,8 +13,8 @@ PPTB Desktop 1.2.7 or later is required. [PPTB installation guide](https://docs.
 
 1. Choose **Solution** to select one solution or **Tables** to select one or more tables. Search by display name or by the solution unique name or table logical name.
 2. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery.
-3. Select **Preview** on a declaration row to inspect its TypeScript. Select **View log** to see generation progress and warnings.
-4. Check the declarations you want and select **Save selected to folder**. This preserves the `Xrm/Forms/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all declarations as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
+3. Select **Preview** on a file row to inspect its TypeScript. The **Type** column identifies form declarations, Choice constants, and Web API types. Select **View log** to see generation progress and warnings.
+4. Check the files you want and select **Save selected to folder**. This preserves the generated `Xrm/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all files as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
 
 Solution scope includes Main and Quick Create forms listed as components of the selected solution. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
 

@@ -6,6 +6,7 @@ import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot }
 import { declarationArchive } from '../src/archive';
 import { tokenizeDeclaration } from '../src/declaration-highlight';
 import { saveDeclarationsToFolder } from '../src/folder-export';
+import { outputLabels } from '../src/output-labels';
 import { buildCliCommand, collectMetadata, loadLookupOptions, parseSelection } from '../src/host';
 import type { Host } from '../src/host';
 
@@ -17,6 +18,17 @@ const continuation = `<cookie pagenumber="2" pagingcookie="${encodeURIComponent(
 const signal = () => new AbortController().signal;
 const progress = () => {};
 const tableMetadata: Host['tableMetadata'] = async table => ({ ObjectTypeCode: table === 'contact' ? 2 : 1 });
+
+test('labels form and shared TypeScript files for the preview', () => {
+  assert.deepEqual(outputLabels('Xrm/Forms/contact/main/Contact.d.ts'), {
+    name: 'Contact.d.ts', table: 'contact', type: 'Main',
+  });
+  assert.deepEqual(outputLabels('Xrm/Forms/contact/quickcreate/ContactQuickCreate.d.ts'), {
+    name: 'ContactQuickCreate.d.ts', table: 'contact', type: 'Quick create',
+  });
+  assert.deepEqual(outputLabels('Xrm/Choices.ts'), { name: 'Choices.ts', table: '—', type: 'Choice constants' });
+  assert.deepEqual(outputLabels('Xrm/WebApi.d.ts'), { name: 'WebApi.d.ts', table: '—', type: 'Web API' });
+});
 
 test('declaration highlighting preserves source and treats markup and comment markers in names as text', () => {
   const literal = JSON.stringify('name" <tag> // label');
@@ -134,9 +146,9 @@ test('passes the FetchXML continuation and collects columns and choice options',
       choices.push([table, column, metadataType]);
       return { Options: [{ Value: 1 }] };
     },
-    processStages: async table => {
-      assert.equal(table, 'account');
-      return { value: [stage] };
+    processStages: async code => {
+      assert.equal(code, 1);
+      return { value: [{ primaryentitytypecode: code, clientdata: stage.clientdata }] };
     },
   };
   const result = await collectMetadata(host, connection, { ...selection, names: ['account'] }, signal(), progress);

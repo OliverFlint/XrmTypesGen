@@ -10,7 +10,7 @@ export interface Host {
   tableMetadataById?(id: string): Promise<unknown>;
   query(fetchXml: string): Promise<QueryResult>;
   attributes(table: string): Promise<QueryResult>;
-  processStages?(table: string): Promise<QueryResult>;
+  processStages?(objectTypeCode: number): Promise<QueryResult>;
   choiceOptions?(table: string, attribute: string, metadataType: string): Promise<unknown>;
   lookupMetadata?(table: string, attribute: string): Promise<{ Targets?: unknown }>;
 }
@@ -166,6 +166,14 @@ export async function collectMetadata(
       return response;
     }
   }
+  async function objectTypeCode(table: string): Promise<number> {
+    const metadata = await checked(() => host.tableMetadata(table));
+    const code = property(metadata, 'ObjectTypeCode');
+    if (typeof code !== 'number' || !Number.isInteger(code) || code < 1 || code > 2_147_483_647) {
+      throw new Error(`Dataverse returned an invalid object type code for ${table}.`);
+    }
+    return code;
+  }
 
   let scopeFilter = '';
   let solutionJoin = '';
@@ -186,10 +194,9 @@ export async function collectMetadata(
   } else {
     for (const table of selection.names) {
       progress(`Resolving table ${table}…`);
-      const metadata = await checked(() => host.tableMetadata(table));
-      const code = property(metadata, 'ObjectTypeCode');
-      if (typeof code !== 'number' || !Number.isInteger(code) || code < 1 || code > 2_147_483_647 || tablesByCode.has(code)) {
-        throw new Error(`Dataverse returned an invalid or duplicate object type code for ${table}.`);
+      const code = await objectTypeCode(table);
+      if (tablesByCode.has(code)) {
+        throw new Error(`Dataverse returned a duplicate object type code for ${table}.`);
       }
       tablesByCode.set(code, table);
     }
@@ -324,9 +331,13 @@ export async function collectMetadata(
   const stages: unknown[] = [];
   const processStages = host.processStages?.bind(host);
   if (processStages) {
+    const codesByTable = new Map([...tablesByCode].map(([code, table]) => [table, code]));
     for (const table of [...tables].sort()) {
       if (!forms.some(form => property(form, 'objecttypecode') === table && property(form, 'type') === 2)) continue;
-      stages.push(...items(await checked(() => processStages(table))));
+      const code = codesByTable.get(table) ?? await objectTypeCode(table);
+      for (const stage of items(await checked(() => processStages(code)))) {
+        stages.push({ primaryentitytypecode: table, clientdata: property(stage, 'clientdata') });
+      }
     }
   }
   return { source, forms, attributes, quickViews, stages, diagnostics };

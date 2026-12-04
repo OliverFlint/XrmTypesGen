@@ -4,6 +4,7 @@ import { normalizeMetadata, planDeclarations, serializeSnapshot } from '../../..
 import { declarationArchive } from './archive';
 import { highlightDeclaration } from './declaration-highlight';
 import { saveDeclarationsToFolder } from './folder-export';
+import { outputLabels } from './output-labels';
 import { buildCliCommand, collectMetadata, environmentOrigin, loadLookupOptions, parseSelection } from './host';
 import type { Host, LookupKind, LookupOption } from './host';
 
@@ -47,8 +48,8 @@ const host: Host = {
   attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', [
     'LogicalName', 'AttributeType', 'AttributeTypeName', 'IsValidForRead', 'IsValidForCreate', 'IsValidForUpdate',
   ], 0),
-  processStages: table => dataverse.fetchXmlQuery(
-    `<fetch><entity name="processstage"><attribute name="primaryentitytypecode"/><attribute name="clientdata"/><filter><condition attribute="primaryentitytypecode" operator="eq" value="${table}"/></filter><link-entity name="workflow" from="workflowid" to="processid"><filter><condition attribute="category" operator="eq" value="4"/><condition attribute="statecode" operator="eq" value="1"/></filter></link-entity></entity></fetch>`,
+  processStages: objectTypeCode => dataverse.fetchXmlQuery(
+    `<fetch><entity name="processstage"><attribute name="clientdata"/><filter><condition attribute="primaryentitytypecode" operator="eq" value="${objectTypeCode}"/></filter><link-entity name="workflow" from="workflowid" to="processid"><filter><condition attribute="category" operator="eq" value="4"/><condition attribute="statecode" operator="eq" value="1"/></filter></link-entity></entity></fetch>`,
     0,
   ),
   choiceOptions: (table, name, metadataType) => dataverse.getEntityRelatedMetadata(
@@ -146,7 +147,7 @@ function updateSelection() {
 
 function renderDeclarations(files: NonNullable<typeof previewRun>['files']) {
   rows.replaceChildren(...files.map(file => {
-    const [, , table, kind, name] = file.path.split('/');
+    const { name, table, type } = outputLabels(file.path);
     const row = document.createElement('tr');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
@@ -160,7 +161,7 @@ function renderDeclarations(files: NonNullable<typeof previewRun>['files']) {
     row.insertCell().append(checkbox);
     row.insertCell().textContent = name;
     row.insertCell().textContent = table;
-    row.insertCell().textContent = kind === 'main' ? 'Main' : 'Quick create';
+    row.insertCell().textContent = type;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Preview';
@@ -337,7 +338,7 @@ scopeForm.addEventListener('submit', async event => {
     const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews, result.stages);
     const plan = planDeclarations(snapshot, { webApi });
     const warnings = [...result.diagnostics, ...plan.diagnostics];
-    const summary = `Generated ${plan.files.length} declaration ${plan.files.length === 1 ? 'file' : 'files'}.`;
+    const summary = `Generated ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}.`;
     log.push(...warnings.map(warning => `Warning: ${warning}`), summary);
     previewRun = { connectionId: selected.id, environment: result.source.environment, snapshot, files: plan.files, log };
     renderDeclarations(plan.files);
@@ -379,12 +380,12 @@ async function save(kind: 'snapshot' | 'folder' | 'archive') {
     } else if (kind === 'archive') {
       path = await toolbox.fileSystem.saveFile('xrm-forms.zip', declarationArchive(result.files), [{ name: 'ZIP archive', extensions: ['zip'] }]);
     } else {
-      path = await toolbox.fileSystem.selectPath({ type: 'folder', title: 'Save selected declarations' });
+      path = await toolbox.fileSystem.selectPath({ type: 'folder', title: 'Save selected files' });
       if (path) {
         assertCurrent();
         if (!await matchesConnection()) throw new Error('The connection changed. Generate a new preview before exporting.');
         await saveDeclarationsToFolder(toolbox.fileSystem, path, selectedFiles, assertCurrent);
-        message(`Saved ${selectedFiles.length} ${selectedFiles.length === 1 ? 'declaration' : 'declarations'} to ${path}.`);
+        message(`Saved ${selectedFiles.length} ${selectedFiles.length === 1 ? 'file' : 'files'} to ${path}.`);
         return;
       }
     }
