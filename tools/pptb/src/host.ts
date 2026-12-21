@@ -1,5 +1,5 @@
 import type { Selection, Source } from '../../../src/core';
-import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../../../src/core';
+import { attributeKind, choiceMetadataTypes, lookupKinds, relationshipQueries, referencedQuickViewIds } from '../../../src/core';
 
 type QueryResult = { value: unknown[] };
 type Connection = { id: string; url: string; name: string; environment: string };
@@ -10,6 +10,7 @@ export interface Host {
   tableMetadataById?(id: string): Promise<unknown>;
   query(fetchXml: string): Promise<QueryResult>;
   attributes(table: string): Promise<QueryResult>;
+  relationships?(table: string, path: typeof relationshipQueries[number]['path'], columns: string[]): Promise<QueryResult>;
   processStages?(objectTypeCode: number): Promise<QueryResult>;
   choiceOptions?(table: string, attribute: string, metadataType: string): Promise<unknown>;
   lookupMetadata?(table: string, attribute: string): Promise<{ Targets?: unknown }>;
@@ -281,8 +282,17 @@ export async function collectMetadata(
     }
   }
   const attributes: Record<string, unknown[]> = Object.create(null);
+  const relationships: unknown[] = [];
+  const readRelationships = host.relationships?.bind(host);
   for (const table of [...tables].sort()) {
     progress(`Reading columns for ${table}…`);
+    if (webApi && readRelationships) {
+      for (const query of relationshipQueries) {
+        const page = await checked(() => readRelationships(table, query.path, query.columns));
+        if (property(page, '@odata.nextLink')) throw new Error(`PPTB returned incomplete relationship metadata for ${table}.`);
+        relationships.push(...items(page));
+      }
+    }
     const result = await checked(() => host.attributes(table));
     if (property(result, '@odata.nextLink')) throw new Error(`PPTB returned incomplete column metadata for ${table}.`);
     const columns = items(result);
@@ -340,5 +350,5 @@ export async function collectMetadata(
       }
     }
   }
-  return { source, forms, attributes, quickViews, stages, diagnostics };
+  return { source, forms, attributes, quickViews, stages, relationships, diagnostics };
 }

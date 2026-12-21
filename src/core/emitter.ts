@@ -395,7 +395,7 @@ export function planDeclarations(snapshot: Snapshot, options: { webApi?: boolean
     const content = webApiDeclaration(snapshot);
     if (content) {
       files.push({ path: 'Xrm/WebApi.d.ts', symbol: 'Xrm.Ext.WebApi.Client', formId: owner, content });
-      files.push({ path: 'Xrm/WebApiQuery.ts', symbol: 'createQueryClient', formId: owner, content: webApiQuery });
+      files.push({ path: 'Xrm/WebApiQuery.ts', symbol: 'createQueryClient', formId: owner, content: webApiQuery(snapshot) });
     } else diagnostics.add('Web API declarations require column read and write metadata. Recapture this snapshot.');
   }
   return { files, diagnostics: [...diagnostics].sort(compare) };

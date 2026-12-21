@@ -242,3 +242,37 @@ test('rejects unsupported, empty, and inconsistent snapshots', () => {
   assert.throws(() => parseSnapshot(JSON.stringify({ ...snapshot, forms: [] })), /no supported forms/);
   assert.throws(() => parseSnapshot(JSON.stringify({ ...snapshot, tables: [] })), /tables must match/);
 });
+
+test('captures both directions of in-scope relationships with case-sensitive navigation names', () => {
+  const many = {
+    Entity1LogicalName: 'contact', Entity1NavigationPropertyName: 'Organizations',
+    Entity2LogicalName: 'account', Entity2NavigationPropertyName: 'Contacts',
+  };
+  const lookup = {
+    ReferencingEntity: 'contact', ReferencingEntityNavigationPropertyName: 'Parent_Account',
+    ReferencedEntity: 'account', ReferencedEntityNavigationPropertyName: 'account_contacts',
+  };
+  const column = { LogicalName: 'name', AttributeType: 'String', IsValidForRead: true };
+  const snapshot = normalizeMetadata(
+    { environment: 'https://example.crm.dynamics.com', selection: { kind: 'all' } },
+    [], { contact: [column], account: [column] }, [], [],
+    [many, lookup, many, { ...lookup, ReferencedEntity: 'outside' }],
+  );
+  assert.deepEqual(snapshot.tables.map(table => table.navigation), [
+    [
+      { name: 'Contacts', target: 'contact', collection: true },
+      { name: 'account_contacts', target: 'contact', collection: true },
+    ],
+    [
+      { name: 'Organizations', target: 'account', collection: true },
+      { name: 'Parent_Account', target: 'account', collection: false },
+    ],
+  ]);
+  assert.deepEqual(parseSnapshot(serializeSnapshot(snapshot)), snapshot);
+  const property = snapshot.tables[0].navigation![0];
+  property.name = 'bad&name';
+  assert.throws(() => parseSnapshot(JSON.stringify(snapshot)), /navigation/);
+  property.name = 'Contacts';
+  property.target = 'outside';
+  assert.throws(() => parseSnapshot(JSON.stringify(snapshot)), /navigation target/);
+});

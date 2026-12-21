@@ -187,8 +187,8 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
   } else {
     const { source, credentials } = liveConfig(values);
     if (snapshotOut) await checkSnapshotDestination(snapshotOut);
-    const { forms, attributes, quickViews, stages } = await loadDataverse(source, credentials, signal, report, values['web-api']);
-    snapshot = normalizeMetadata(source, forms, attributes, quickViews, stages);
+    const { forms, attributes, quickViews, stages, relationships } = await loadDataverse(source, credentials, signal, report, values['web-api']);
+    snapshot = normalizeMetadata(source, forms, attributes, quickViews, stages, relationships);
   }
 
   const plan = planDeclarations(snapshot, { webApi: values['web-api'] });
