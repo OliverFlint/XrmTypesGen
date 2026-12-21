@@ -71,6 +71,8 @@ const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
 api.retrieveMultipleRecords('contact', '?$select=mobilephone', 50).then(page => {
   const phone: string | null | undefined = page.entities[0].mobilephone;
   const next: string | undefined = page.nextLink;
+  // @ts-expect-error nextLink is absent when there are no further pages.
+  const onlyNext: string = page.nextLink;
   // @ts-expect-error Rows do not expose arbitrary properties.
   page.entities[0].unknownColumn;
   // @ts-expect-error A phone number is not numeric.
@@ -98,7 +100,41 @@ form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.ge
     require.resolve('typescript/bin/tsc'), '--project', workspace,
     '--typeRoots', path.join(repository, 'node_modules/@types'),
   ], { cwd: workspace, stdio: 'inherit' });
-  console.log('Packed CLI generated declarations that passed strict consumer type checking.');
+  const ts = require('typescript');
+  const transpile = (file) => ts.transpileModule(
+    fs.readFileSync(path.join(workspace, file), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } },
+  ).outputText;
+  fs.writeFileSync(path.join(workspace, 'types/Xrm/Choices.js'), transpile('types/Xrm/Choices.ts'));
+  fs.writeFileSync(path.join(workspace, 'webapi.js'), transpile('webapi.ts'));
+  execFileSync(process.execPath, ['-e', `
+    const assert = require('node:assert/strict');
+    const calls = [];
+    // The continuation query is already encoded and must be forwarded verbatim.
+    const continuation = '?$select=firstname,lastname&$skiptoken=%253Ccookie%253E';
+    const pages = [
+      {
+        entities: [{ firstname: 'Ada' }, { lastname: 'Lovelace' }],
+        nextLink: 'https://example.crm.dynamics.com/api/data/v9.2/contacts' + continuation,
+      },
+      { entities: [{ firstname: 'Grace' }] },
+    ];
+    globalThis.Xrm = { WebApi: { retrieveMultipleRecords(table, options, maxPageSize) {
+      calls.push({ table, options, maxPageSize });
+      return Promise.resolve(pages[calls.length - 1]);
+    } } };
+    // Keep the process alive so an unsettled listContacts() fails instead of passing silently.
+    const guard = setTimeout(() => { console.error('listContacts did not settle'); process.exit(1); }, 5000);
+    (async () => {
+      const { listContacts } = require('./webapi.js');
+      assert.deepEqual(await listContacts(), ['Ada', 'Lovelace', 'Grace']);
+      assert.deepEqual(calls, [
+        { table: 'contact', options: '?$select=firstname,lastname', maxPageSize: 50 },
+        { table: 'contact', options: continuation, maxPageSize: 50 },
+      ]);
+    })().then(() => clearTimeout(guard), error => { console.error(error); process.exit(1); });
+  `], { cwd: workspace, stdio: 'inherit' });
+  console.log('Packed CLI generated declarations that passed strict consumer type checking and paging.');
 } finally {
   fs.rmSync(workspace, { recursive: true, force: true });
 }
