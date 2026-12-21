@@ -45,6 +45,7 @@ const host: Host = {
   query: fetchXml => dataverse.fetchXmlQuery(fetchXml, 0, {
     Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords"',
   }),
+  relationships: (table, path, columns) => dataverse.getEntityRelatedMetadata(table, path, columns, 0),
   attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', [
     'LogicalName', 'AttributeType', 'AttributeTypeName', 'IsValidForRead', 'IsValidForCreate', 'IsValidForUpdate',
   ], 0),
@@ -335,7 +336,7 @@ scopeForm.addEventListener('submit', async event => {
       }
     }, webApi);
     if (activeRun !== run) return;
-    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews, result.stages);
+    const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews, result.stages, result.relationships);
     const plan = planDeclarations(snapshot, { webApi });
     const warnings = [...result.diagnostics, ...plan.diagnostics];
     const summary = `Generated ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}.`;

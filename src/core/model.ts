@@ -35,11 +35,47 @@ export function attributeKind(row: Record<string, unknown>): unknown {
   return row.AttributeType;
 }
 export type Form = { id: string; table: string; kind: 'main' | 'quickcreate'; name: string; tabs: Tab[]; header?: Control[] };
+export const relationshipQueries = [
+  {
+    path: 'ManyToOneRelationships' as const,
+    columns: ['ReferencingEntity', 'ReferencedEntity', 'ReferencingEntityNavigationPropertyName', 'ReferencedEntityNavigationPropertyName'],
+  },
+  {
+    path: 'ManyToManyRelationships' as const,
+    columns: ['Entity1LogicalName', 'Entity2LogicalName', 'Entity1NavigationPropertyName', 'Entity2NavigationPropertyName'],
+  },
+];
+
+type Navigation = { name: string; target: string; collection: boolean };
+
+function scopedNavigation(tables: Set<string>, rows: readonly unknown[]) {
+  const result = new Map<string, Map<string, Navigation>>();
+  function add(from: unknown, name: unknown, target: unknown, collection: boolean) {
+    if (typeof from !== 'string' || typeof target !== 'string' || !tables.has(from) || !tables.has(target)) return;
+    if (name == null) return;
+    const key = string(name, 'navigation name');
+    const entries = result.get(from) ?? new Map<string, Navigation>();
+    // Many-to-many relationships can be returned from both ends.
+    const existing = entries.get(key);
+    if (existing && (existing.target !== target || existing.collection !== collection)) invalid('conflicting navigation ' + key);
+    entries.set(key, { name: key, target, collection });
+    result.set(from, entries);
+  }
+  for (const entry of rows) {
+    const row = record(entry, 'relationship');
+    add(row.ReferencingEntity, row.ReferencingEntityNavigationPropertyName, row.ReferencedEntity, false);
+    add(row.ReferencedEntity, row.ReferencedEntityNavigationPropertyName, row.ReferencingEntity, true);
+    add(row.Entity1LogicalName, row.Entity1NavigationPropertyName, row.Entity2LogicalName, true);
+    add(row.Entity2LogicalName, row.Entity2NavigationPropertyName, row.Entity1LogicalName, true);
+  }
+  return result;
+}
+
 export type Snapshot = {
   version: 1;
   source: Source;
   forms: Form[];
-  tables: { name: string; attributes: Attribute[]; processFields?: string[] }[];
+  tables: { name: string; attributes: Attribute[]; navigation?: Navigation[]; processFields?: string[] }[];
 };
 
 export function compare(left: string, right: string): number {
@@ -208,13 +244,26 @@ function validateSnapshot(input: unknown): Snapshot {
       }
       return { ...normalized, options: [...new Set(options)].sort((left, right) => left - right) };
     }), (attribute) => attribute.name, `table ${name}.attributes`);
-    if (table.processFields === undefined) return { name, attributes };
+    const normalized: Snapshot['tables'][number] = { name, attributes };
+    if (table.navigation !== undefined) {
+      const path = tablePath + '.navigation';
+      normalized.navigation = uniqueSorted(list(table.navigation, path).map(entry => {
+        const nav = record(entry, path);
+        const name = string(nav.name, path);
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof nav.collection !== 'boolean') invalid(path);
+        return { name, target: logicalName(nav.target, path), collection: nav.collection };
+      }), nav => nav.name, path);
+    }
+    if (table.processFields === undefined) return normalized;
     const processPath = `${tablePath}.processFields`;
     const processFields = list(table.processFields, processPath)
       .map((field, index) => logicalName(field, `${processPath}[${index}]`));
-    return { name, attributes, processFields: [...new Set(processFields)].sort(compare) };
+    return { ...normalized, processFields: [...new Set(processFields)].sort(compare) };
   }), (table) => table.name, 'tables');
   const capturedTables = new Set(tables.map(table => table.name));
+  for (const table of tables) {
+    if (table.navigation?.some(nav => !capturedTables.has(nav.target))) invalid('navigation target for ' + table.name);
+  }
   if (forms.some(form => !capturedTables.has(form.table))) {
     invalid('snapshot tables must match the form tables or include additional tables');
   }
@@ -335,6 +384,7 @@ export function normalizeMetadata(
   attributes: Readonly<Record<string, readonly unknown[]>>,
   rawQuickViews: readonly unknown[] = [],
   rawStages: readonly unknown[] = [],
+  rawRelationships: readonly unknown[] = [],
 ): Snapshot {
   const stagesByTable = new Map<string, Set<string>>();
   for (const entry of rawStages) {
@@ -382,11 +432,14 @@ export function normalizeMetadata(
     };
   });
   const tableNames = new Set([...forms.map(form => form.table), ...Object.keys(attributes)]);
+  const navigation = scopedNavigation(tableNames, rawRelationships);
   const tables = [...tableNames].map((name) => {
+    const properties = navigation.get(name);
     const path = `table ${name}.attributes`;
     const rows = Object.hasOwn(attributes, name) ? attributes[name] : undefined;
     const fields = stagesByTable.get(name);
-    return { name, ...(fields?.size ? { processFields: [...fields] } : {}), attributes: list(rows, path).map((entry, index) => {
+    return { name, ...(properties ? { navigation: [...properties.values()] } : {}),
+      ...(fields?.size ? { processFields: [...fields] } : {}), attributes: list(rows, path).map((entry, index) => {
       const row = record(entry, `${path}[${index}]`);
       const kind = attributeKind(row);
       const attribute = {

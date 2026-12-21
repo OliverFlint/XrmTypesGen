@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Source } from '../core';
-import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../core';
+import { attributeKind, choiceMetadataTypes, lookupKinds, relationshipQueries, referencedQuickViewIds } from '../core';
 
 const apiPath = '/api/data/v9.2/';
 const formFields = 'formid,name,type,objecttypecode,formactivationstate,formjson';
@@ -324,9 +324,16 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
   report(`Reading attribute metadata for ${names.length} tables.`);
   const attributes: Record<string, RecordData[]> = Object.create(null);
   const stages: RecordData[] = [];
+  const relationships: RecordData[] = [];
   for (let offset = 0; offset < names.length; offset += 4) {
     await Promise.all(names.slice(offset, offset + 4).map(async name => {
-      const path = `EntityDefinitions(LogicalName=${odataString(name)})/Attributes`;
+      const entity = `EntityDefinitions(LogicalName=${odataString(name)})`;
+      if (webApi) {
+        for (const query of relationshipQueries) {
+          relationships.push(...await client.list(resource(`${entity}/${query.path}`, { $select: query.columns.join(',') })));
+        }
+      }
+      const path = `${entity}/Attributes`;
       const rows = await client.list(resource(
         path,
         { $select: 'LogicalName,AttributeType,AttributeTypeName,IsValidForRead,IsValidForCreate,IsValidForUpdate' },
@@ -368,5 +375,5 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
       $filter: `type eq 6 and (${filter})`,
     })));
   }
-  return { forms, attributes, quickViews, stages };
+  return { forms, attributes, quickViews, stages, relationships };
 }

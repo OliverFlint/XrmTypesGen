@@ -74,7 +74,38 @@ await api.updateRecord('contact', id, { firstname: 'Ada' });
 
 Web API generation reads the full column metadata for the selected tables, including tables without Main or Quick Create forms. With a solution scope it includes the solution's table components and tables of its selected forms. With `--all` it discovers tables directly from the environment. Replay uses the table schemas already stored in the snapshot, so recapture a form-scoped snapshot with `--web-api` to include tables it missed.
 
-The interface covers supported scalar columns and uses Dataverse read, create, and update metadata. Retrieved properties are optional because the result depends on the request's projection. Lookup IDs are available on reads. Use the base API for relationship writes and expanded records.
+The interface covers supported scalar columns and uses Dataverse read, create, and update metadata. Retrieved properties are optional because the result depends on the request's projection. Lookup IDs are available on reads. Use the base API for relationship writes.
+
+### Select columns with inferred results
+
+With `--web-api`, import the optional query helper to check column names and narrow results to the selected properties.
+
+```ts
+import { createQueryClient } from './types/Xrm/WebApiQuery';
+
+const query = createQueryClient(Xrm.WebApi);
+const contact = await query.retrieveRecord('contact', id, { select: ['firstname'] });
+const page = await query.retrieveMultipleRecords('contact', { select: ['lastname'] }, 25);
+```
+
+Here `contact.firstname` and `page.entities[0].lastname` retain their generated nullability and optionality. Reading `contact.lastname` is a compile error. The helper builds the OData string and delegates to the SDK. It requires a non-empty selection. Existing string queries on `Xrm.Ext.WebApi.Client` work unchanged.
+
+### Filter, sort and expand
+
+```ts
+const contacts = await query.retrieveMultipleRecords('contact', {
+  select: ['firstname', 'lastname'],
+  filter: { donotemail: false, lastname: { operator: 'ne', value: null } },
+  orderBy: { lastname: 'asc', firstname: 'asc' },
+  expand: { parentcustomerid_account: { select: ['name'] } },
+}, 50);
+
+const employer = contacts.entities[0]?.parentcustomerid_account?.name;
+```
+
+Collection queries accept equality filters or explicit `eq`, `ne`, `lt`, `le`, `gt` and `ge` comparisons joined with `and`. Use unescaped strings, canonical GUIDs and ISO dates or timestamps with a time zone. Sorting follows the order of the supplied keys. Column names and values use generated read types. Dataverse determines which comparisons and sorts are available for a particular column.
+
+Both retrieval methods support one level of `expand` with a non-empty projection per relationship. Single-valued results can be null and collection-valued results are arrays. Web API capture reads many-to-one and many-to-many metadata per table and retains both directions when both tables are in scope. Use the exact navigation property name, including case. Recapture older snapshots with `--web-api` to enable expansions. Use native query strings for more complex expressions.
 
 ## Recover interrupted generation
 

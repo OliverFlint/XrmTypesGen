@@ -1,4 +1,5 @@
 import { choiceMetadataTypes, compare, lookupKinds, quickViewClasses, type Attribute, type Control, type Form, type Snapshot } from './model';
+import { webApiQuery } from './web-api-query';
 
 export type DeclarationFile = { path: string; content: string; symbol: string; formId: string };
 export type DeclarationPlan = { files: DeclarationFile[]; diagnostics: string[] };
@@ -392,8 +393,10 @@ export function planDeclarations(snapshot: Snapshot, options: { webApi?: boolean
   if (choices) files.push({ path: 'Xrm/Choices.ts', symbol: 'choices', formId: owner, content: choices });
   if (options.webApi) {
     const content = webApiDeclaration(snapshot);
-    if (content) files.push({ path: 'Xrm/WebApi.d.ts', symbol: 'Xrm.Ext.WebApi.Client', formId: owner, content });
-    else diagnostics.add('Web API declarations require column read and write metadata. Recapture this snapshot.');
+    if (content) {
+      files.push({ path: 'Xrm/WebApi.d.ts', symbol: 'Xrm.Ext.WebApi.Client', formId: owner, content });
+      files.push({ path: 'Xrm/WebApiQuery.ts', symbol: 'createQueryClient', formId: owner, content: webApiQuery(snapshot) });
+    } else diagnostics.add('Web API declarations require column read and write metadata. Recapture this snapshot.');
   }
   return { files, diagnostics: [...diagnostics].sort(compare) };
 }
