@@ -141,7 +141,12 @@
       "permission": {
         "task": "deny",
         "edit": "deny",
-        "bash": "deny",
+        "bash": {
+          "*": "deny",
+          "git --no-pager --no-optional-locks status --short --branch": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv *": "ask"
+        },
         "webfetch": "deny",
         "websearch": "deny"
       },
@@ -155,7 +160,12 @@
       "permission": {
         "task": "deny",
         "edit": "deny",
-        "bash": "deny",
+        "bash": {
+          "*": "deny",
+          "git --no-pager --no-optional-locks status --short --branch": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv *": "ask"
+        },
         "webfetch": "deny",
         "websearch": "deny"
       },
@@ -169,7 +179,12 @@
       "permission": {
         "task": "deny",
         "edit": "deny",
-        "bash": "deny",
+        "bash": {
+          "*": "deny",
+          "git --no-pager --no-optional-locks status --short --branch": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv *": "ask"
+        },
         "webfetch": "deny",
         "websearch": "deny"
       },
@@ -183,7 +198,12 @@
       "permission": {
         "task": "deny",
         "edit": "deny",
-        "bash": "deny",
+        "bash": {
+          "*": "deny",
+          "git --no-pager --no-optional-locks status --short --branch": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv": "ask",
+          "git --no-pager --no-optional-locks diff --no-ext-diff --no-textconv *": "ask"
+        },
         "webfetch": "deny",
         "websearch": "deny"
       },
