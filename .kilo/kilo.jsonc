@@ -1,0 +1,357 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "disabled_providers": [
+    "kilo"
+  ],
+  "share": "disabled",
+  "default_agent": "code",
+  "enabled_providers": [
+    "openai",
+    "openrouter"
+  ],
+  "model": "openai/gpt-6.2-sol",
+  "small_model": "openrouter/deepseek/deepseek-v4.1-flash",
+  "memory_model": "openai/gpt-6.2-sol",
+  "agent": {
+    "delivery-lead": {
+      "mode": "primary",
+      "description": "Delivery planning, task ownership and integration order (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/delivery-lead.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "high"
+    },
+    "delivery-lead-expert": {
+      "mode": "primary",
+      "description": "Delivery planning, task ownership and integration order (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/delivery-lead.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "high"
+    },
+    "plan": {
+      "mode": "primary",
+      "description": "Solution architecture and implementation planning (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/plan.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "medium"
+    },
+    "plan-expert": {
+      "mode": "primary",
+      "description": "Solution architecture and implementation planning (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/plan.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "high"
+    },
+    "code": {
+      "mode": "primary",
+      "description": "Software implementation and refactoring (Efficient: Flash)",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "prompt": "{file:./prompts/code.md}",
+      "permission": {
+        "task": "ask",
+        "bash": "ask",
+        "webfetch": "ask",
+        "websearch": "ask"
+      }
+    },
+    "code-advanced": {
+      "mode": "primary",
+      "description": "Software implementation and refactoring (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/code.md}",
+      "permission": {
+        "task": "ask",
+        "bash": "ask",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "medium"
+    },
+    "code-expert": {
+      "mode": "primary",
+      "description": "Software implementation and refactoring (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/code.md}",
+      "permission": {
+        "task": "ask",
+        "bash": "ask",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "high"
+    },
+    "debug": {
+      "mode": "primary",
+      "description": "Root cause analysis and targeted fixes (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/debug.md}",
+      "permission": {
+        "task": "ask",
+        "bash": "ask",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "high"
+    },
+    "debug-expert": {
+      "mode": "primary",
+      "description": "Root cause analysis and targeted fixes (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/debug.md}",
+      "permission": {
+        "task": "ask",
+        "bash": "ask",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "high"
+    },
+    "review": {
+      "mode": "primary",
+      "description": "Independent, read-only code review (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/review.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "medium"
+    },
+    "review-expert": {
+      "mode": "primary",
+      "description": "Independent, read-only code review (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/review.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "high"
+    },
+    "security-review": {
+      "mode": "primary",
+      "description": "Read-only security and privacy review (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/security-review.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "high"
+    },
+    "security-review-expert": {
+      "mode": "primary",
+      "description": "Read-only security and privacy review (Expert: Astra)",
+      "model": "openai/gpt-6.3-astra",
+      "prompt": "{file:./prompts/security-review.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "high"
+    },
+    "test": {
+      "mode": "primary",
+      "description": "Focused unit and integration tests (Efficient: Flash)",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "prompt": "{file:./prompts/test.md}",
+      "permission": {
+        "task": "deny",
+        "bash": "ask",
+        "webfetch": "deny",
+        "websearch": "deny"
+      }
+    },
+    "test-advanced": {
+      "mode": "primary",
+      "description": "Focused unit and integration tests (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/test.md}",
+      "permission": {
+        "task": "deny",
+        "bash": "ask",
+        "webfetch": "deny",
+        "websearch": "deny"
+      },
+      "variant": "medium"
+    },
+    "docs": {
+      "mode": "primary",
+      "description": "Developer documentation, ADRs and handovers (Efficient: Flash)",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "prompt": "{file:./prompts/docs.md}",
+      "permission": {
+        "task": "deny",
+        "bash": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
+      }
+    },
+    "ask": {
+      "mode": "primary",
+      "description": "Read-only technical assistance and codebase exploration (Efficient: Flash)",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "prompt": "{file:./prompts/ask.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "ask",
+        "websearch": "ask"
+      }
+    },
+    "ask-advanced": {
+      "mode": "primary",
+      "description": "Read-only technical assistance and codebase exploration (Advanced: Sol)",
+      "model": "openai/gpt-6.2-sol",
+      "prompt": "{file:./prompts/ask.md}",
+      "permission": {
+        "task": "deny",
+        "edit": "deny",
+        "bash": "deny",
+        "webfetch": "ask",
+        "websearch": "ask"
+      },
+      "variant": "medium"
+    }
+  },
+  "permission": {
+    "read": {
+      "*": "allow",
+      "*.env": "deny",
+      "**/*.env": "deny",
+      "*.env.*": "deny",
+      "**/*.env.*": "deny",
+      "*.tfstate": "deny",
+      "**/*.tfstate": "deny",
+      "*.tfstate.*": "deny",
+      "**/*.tfstate.*": "deny",
+      "*.tfvars": "deny",
+      "**/*.tfvars": "deny",
+      "*.tfvars.json": "deny",
+      "**/*.tfvars.json": "deny",
+      "*.tfplan": "deny",
+      "**/*.tfplan": "deny",
+      "*.pem": "deny",
+      "**/*.pem": "deny",
+      "*.key": "deny",
+      "**/*.key": "deny",
+      "*.pfx": "deny",
+      "**/*.pfx": "deny",
+      "*.p12": "deny",
+      "**/*.p12": "deny",
+      "*.snk": "deny",
+      "**/*.snk": "deny",
+      "*.kdbx": "deny",
+      "**/*.kdbx": "deny",
+      "*.publishsettings": "deny",
+      "**/*.publishsettings": "deny",
+      "local.settings.json": "deny",
+      "**/local.settings.json": "deny",
+      "appsettings.Production.json": "deny",
+      "**/appsettings.Production.json": "deny",
+      "secrets.json": "deny",
+      "**/secrets.json": "deny",
+      "NuGet.Config": "deny",
+      "**/NuGet.Config": "deny",
+      "nuget.config": "deny",
+      "**/nuget.config": "deny",
+      ".npmrc": "deny",
+      "**/.npmrc": "deny",
+      "secrets/**": "deny",
+      "**/secrets/**": "deny",
+      "credentials/**": "deny",
+      "**/credentials/**": "deny",
+      "production-data/**": "deny",
+      "**/production-data/**": "deny",
+      "data-exports/**": "deny",
+      "**/data-exports/**": "deny",
+      "database-backups/**": "deny",
+      "**/database-backups/**": "deny",
+      "logs/**": "deny",
+      "**/logs/**": "deny",
+      ".azure/**": "deny",
+      "**/.azure/**": "deny",
+      ".ssh/**": "deny",
+      "**/.ssh/**": "deny",
+      ".aws/**": "deny",
+      "**/.aws/**": "deny",
+      "*.env.example": "allow",
+      "**/*.env.example": "allow",
+      ".env": "deny",
+      "**/.env": "deny",
+      ".env.*": "deny",
+      "**/.env.*": "deny",
+      ".terraform/**": "deny",
+      "**/.terraform/**": "deny",
+      "crash.log": "deny",
+      "**/crash.log": "deny",
+      "crash.*.log": "deny",
+      "**/crash.*.log": "deny",
+      ".env.example": "allow",
+      "**/.env.example": "allow"
+    },
+    "external_directory": "deny",
+    "bash": "ask",
+    "grep": "ask",
+    "webfetch": "ask",
+    "websearch": "ask",
+    "task": "ask"
+  },
+  "models": {
+    "openrouter/deepseek/deepseek-v4.1-flash": {
+      "options": {
+        "provider": {
+          "data_collection": "deny",
+          "zdr": true,
+          "only": [
+            "deepinfra",
+            "fireworks",
+            "baseten"
+          ],
+          "allow_fallbacks": true
+        }
+      }
+    }
+  },
+  "shared_agent_board": false
+}

@@ -1,0 +1,39 @@
+# Kilo file-access exclusions — keep secret values outside repositories.
+# Only use example files with synthetic values.
+*.env
+*.env.*
+!*.env.example
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+.terraform/
+crash.log
+crash.*.log
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+*.kdbx
+*.publishsettings
+local.settings.json
+appsettings.Production.json
+secrets.json
+NuGet.Config
+nuget.config
+.npmrc
+secrets/
+credentials/
+production-data/
+data-exports/
+database-backups/
+logs/
+.azure/
+.ssh/
+.aws/
+
+# Agent Manager runtime state (relative to the repository root)
+/.kilo/agent-manager.json
+/.kilo/worktrees/
