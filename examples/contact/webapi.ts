@@ -34,8 +34,22 @@ export async function updateContactMobile(id: string, mobilePhone: string | null
 
 export async function listContacts() {
   const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
-  const page = await api.retrieveMultipleRecords('contact', '?$select=firstname,lastname', 50);
-  return page.entities.map(contact => contact.firstname ?? contact.lastname);
+  const names: Array<string | null | undefined> = [];
+  let options: string | undefined = '?$select=firstname,lastname';
+  do {
+    const page = await api.retrieveMultipleRecords('contact', options, 50);
+    for (const contact of page.entities) {
+      names.push(contact.firstname ?? contact.lastname);
+    }
+    options = nextPageOptions(page.nextLink);
+  } while (options);
+  return names;
+}
+
+function nextPageOptions(nextLink: string | undefined) {
+  if (!nextLink) return undefined;
+  const query = nextLink.indexOf('?');
+  return query === -1 ? undefined : nextLink.slice(query);
 }
 
 export function deleteContact(id: string) {

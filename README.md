@@ -64,7 +64,7 @@ Form header controls are available through the same named lookups as body contro
 
 ## Generate typed Web API interfaces
 
-Add `--web-api` to a CLI generation command, or select **Include typed Web API declarations** in PPTB. Then use the generated interface in your TypeScript code.
+Add `--web-api` to a CLI generation command, or select **Include typed Web API declarations** in PPTB. The generator writes `Xrm/WebApi.d.ts`, and you can use the generated interface in your TypeScript code.
 
 ```ts
 const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
@@ -74,7 +74,7 @@ const page = await api.retrieveMultipleRecords('contact', '?$select=firstname', 
 const firstName = page.entities[0]?.firstname;
 ```
 
-`retrieveMultipleRecords` preserves SDK paging information and types each row using the selected table. `deleteRecord(table, id)` checks the table name and preserves the SDK return type. Dataverse enforces delete permissions at runtime.
+`retrieveMultipleRecords` types each row using the selected table and returns a page result with `entities` and an optional `nextLink` that is only present when more pages exist. To read the next page, pass the query part of `nextLink` back as `options` with the same page size, as the [Contact examples](examples/contact) show. `deleteRecord(table, id)` checks the table name and preserves the SDK return type. Dataverse enforces delete permissions at runtime.
 
 Web API generation reads the full column metadata for the selected tables, including tables without Main or Quick Create forms. With a solution scope it includes the solution's table components and tables of its selected forms. With `--all` it discovers tables directly from the environment. Replay uses the table schemas already stored in the snapshot, so recapture a form-scoped snapshot with `--web-api` to include tables it missed.
 
