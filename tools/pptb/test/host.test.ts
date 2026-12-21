@@ -28,6 +28,7 @@ test('labels form and shared TypeScript files for the preview', () => {
   });
   assert.deepEqual(outputLabels('Xrm/Choices.ts'), { name: 'Choices.ts', table: '—', type: 'Choice constants' });
   assert.deepEqual(outputLabels('Xrm/WebApi.d.ts'), { name: 'WebApi.d.ts', table: '—', type: 'Web API' });
+  assert.deepEqual(outputLabels('Xrm/WebApiQuery.ts'), { name: 'WebApiQuery.ts', table: '—', type: 'Web API' });
 });
 
 test('declaration highlighting preserves source and treats markup and comment markers in names as text', () => {
@@ -188,7 +189,7 @@ test('captures selected table schemas for Web API output when no forms match', a
   const result = await collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, true);
   const snapshot = normalizeMetadata(result.source, result.forms, result.attributes);
   assert.deepEqual(snapshot.forms, []);
-  assert.deepEqual(planDeclarations(snapshot, { webApi: true }).files.map(file => file.path), ['Xrm/WebApi.d.ts']);
+  assert.deepEqual(planDeclarations(snapshot, { webApi: true }).files.map(file => file.path), ['Xrm/WebApi.d.ts', 'Xrm/WebApiQuery.ts']);
 });
 
 test('uses simple paging when the host omits FetchXML annotations', async () => {
