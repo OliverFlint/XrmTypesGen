@@ -365,6 +365,8 @@ function webApiDeclaration(snapshot: Snapshot): string | undefined {
     '  interface UpdateData {', ...mappings('update'), '  }',
     '  interface Client {',
     '    retrieveRecord<Table extends keyof Records>(table: Table, id: string, options?: string): Xrm.Async.PromiseLike<Records[Table]>;',
+    '    retrieveMultipleRecords<Table extends keyof Records>(table: Table, options?: string, maxPageSize?: number): Xrm.Async.PromiseLike<Xrm.RetrieveMultipleResult<Records[Table]>>;',
+    '    deleteRecord<Table extends keyof Records>(table: Table, id: string): ReturnType<Xrm.WebApi["deleteRecord"]>;',
     '    createRecord<Table extends keyof CreateData>(table: Table, data: NoInfer<CreateData[Table]>): Xrm.Async.PromiseLike<Xrm.CreateResponse>;',
     '    updateRecord<Table extends keyof UpdateData>(table: Table, id: string, data: NoInfer<UpdateData[Table]>): Xrm.Async.PromiseLike<Xrm.UpdateResponse>;',
     '  }',

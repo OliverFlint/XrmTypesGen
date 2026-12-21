@@ -70,7 +70,11 @@ Add `--web-api` to a CLI generation command, or select **Include typed Web API d
 const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
 const contact = await api.retrieveRecord('contact', id, '?$select=firstname');
 await api.updateRecord('contact', id, { firstname: 'Ada' });
+const page = await api.retrieveMultipleRecords('contact', '?$select=firstname', 50);
+const firstName = page.entities[0]?.firstname;
 ```
+
+`retrieveMultipleRecords` preserves SDK paging information and types each row using the selected table. `deleteRecord(table, id)` checks the table name and preserves the SDK return type. Dataverse enforces delete permissions at runtime.
 
 Web API generation reads the full column metadata for the selected tables, including tables without Main or Quick Create forms. With a solution scope it includes the solution's table components and tables of its selected forms. With `--all` it discovers tables directly from the environment. Replay uses the table schemas already stored in the snapshot, so recapture a form-scoped snapshot with `--web-api` to include tables it missed.
 

@@ -31,3 +31,14 @@ export async function updateContactMobile(id: string, mobilePhone: string | null
   const data: Xrm.Ext.WebApi.UpdateData['contact'] = { mobilephone: mobilePhone };
   await api.updateRecord('contact', id, data);
 }
+
+export async function listContacts() {
+  const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
+  const page = await api.retrieveMultipleRecords('contact', '?$select=firstname,lastname', 50);
+  return page.entities.map(contact => contact.firstname ?? contact.lastname);
+}
+
+export function deleteContact(id: string) {
+  const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
+  return api.deleteRecord('contact', id);
+}

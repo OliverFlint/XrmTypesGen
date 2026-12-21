@@ -68,6 +68,21 @@ const processPhone: Xrm.Controls.StringControl | null = form.getControl('header_
 form.getControl('header_process_mobilephone').setDisabled(false);
 method.getAttribute().setValue(choices.contact.preferredcontactmethodcode.Email);
 const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
+api.retrieveMultipleRecords('contact', '?$select=mobilephone', 50).then(page => {
+  const phone: string | null | undefined = page.entities[0].mobilephone;
+  const next: string | undefined = page.nextLink;
+  // @ts-expect-error Rows do not expose arbitrary properties.
+  page.entities[0].unknownColumn;
+  // @ts-expect-error A phone number is not numeric.
+  const invalid: number = page.entities[0].mobilephone;
+});
+const deletion: ReturnType<typeof Xrm.WebApi.deleteRecord> = api.deleteRecord('contact', 'id');
+// @ts-expect-error An uncaptured table cannot be queried.
+api.retrieveMultipleRecords('account');
+// @ts-expect-error An uncaptured table cannot be deleted from.
+api.deleteRecord('account', 'id');
+// @ts-expect-error Page size must be numeric.
+api.retrieveMultipleRecords('contact', undefined, '50');
 api.retrieveRecord('contact', 'id', '?$select=mobilephone').then(record => {
   const phone: string | null | undefined = record.mobilephone;
 });
