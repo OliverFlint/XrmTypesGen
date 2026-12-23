@@ -1,10 +1,12 @@
 /// <reference types="@pptb/types" />
 
 import { normalizeMetadata, planDeclarations, serializeSnapshot } from '../../../src/core';
+import type { Snapshot, SnapshotDiffReport } from '../../../src/core';
 import { declarationArchive } from './archive';
 import { highlightDeclaration } from './declaration-highlight';
 import { saveDeclarationsToFolder } from './folder-export';
 import { outputLabels } from './output-labels';
+import { comparisonView, compareSnapshots, parseSnapshotText } from './snapshot-compare';
 import { buildCliCommand, collectMetadata, environmentOrigin, loadLookupOptions, parseSelection } from './host';
 import type { Host, LookupKind, LookupOption } from './host';
 
@@ -34,6 +36,23 @@ const logButton = element<HTMLButtonElement>('view-log');
 const snapshotButton = element<HTMLButtonElement>('save-snapshot');
 const saveButton = element<HTMLButtonElement>('save-selected');
 const archiveButton = element<HTMLButtonElement>('save-archive');
+const compareBaselinePick = element<HTMLButtonElement>('compare-baseline-pick');
+const compareBaselineFile = element('compare-baseline-file');
+const compareTargetPick = element<HTMLButtonElement>('compare-target-pick');
+const compareTargetFile = element('compare-target-file');
+const compareUsePreview = element<HTMLInputElement>('compare-use-preview');
+const compareRun = element<HTMLButtonElement>('compare-run');
+const compareStatus = element('compare-status');
+const compareOutput = element('compare-output');
+const compareSummary = element('compare-summary');
+const compareRows = element<HTMLTableSectionElement>('compare-rows');
+const compareDiagnostics = element<HTMLUListElement>('compare-diagnostics');
+const tabFiles = element<HTMLButtonElement>('tab-files');
+const tabCompare = element<HTMLButtonElement>('tab-compare');
+const tabList = element('tabs');
+const panelFiles = element('panel-files');
+const panelCompare = element('compare');
+const previewEmpty = element('preview-empty');
 
 const toolbox = window.toolboxAPI;
 const dataverse = window.dataverseAPI;
@@ -76,9 +95,72 @@ let previewRun: {
   log: string[];
 } | undefined;
 
+type CompareSource = { name: string; snapshot: Snapshot };
+let baseline: CompareSource | undefined;
+let target: CompareSource | undefined;
+let baselinePick = 0;
+let targetPick = 0;
+
+function compareMessage(text: string, error = false) {
+  compareStatus.textContent = text;
+  compareStatus.dataset.error = String(error);
+}
+
+function fileLabel(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+function chosenTarget(): CompareSource | undefined {
+  if (compareUsePreview.checked) {
+    return previewRun ? { name: 'current preview', snapshot: previewRun.snapshot } : undefined;
+  }
+  return target;
+}
+
+function updateCompareControls() {
+  compareBaselinePick.disabled = false;
+  compareUsePreview.disabled = !previewRun;
+  compareTargetPick.disabled = compareUsePreview.checked;
+  compareRun.disabled = !(baseline && chosenTarget());
+}
+
+function clearComparison() {
+  compareOutput.hidden = true;
+  compareRows.replaceChildren();
+  compareDiagnostics.replaceChildren();
+  compareDiagnostics.hidden = true;
+  compareSummary.textContent = '';
+}
+
+function resetPreviewComparison() {
+  if (!compareUsePreview.checked) return;
+  compareUsePreview.checked = false;
+  target = undefined;
+  compareTargetFile.textContent = 'No file chosen.';
+  clearComparison();
+}
+
 function message(text: string, error = false) {
   status.textContent = text;
   status.dataset.error = String(error);
+}
+
+let activeTab: 'files' | 'compare' = 'files';
+
+function selectTab(tab: 'files' | 'compare') {
+  activeTab = tab;
+  const files = tab === 'files';
+  tabFiles.setAttribute('aria-selected', String(files));
+  tabCompare.setAttribute('aria-selected', String(!files));
+  tabFiles.tabIndex = files ? 0 : -1;
+  tabCompare.tabIndex = files ? -1 : 0;
+  panelFiles.hidden = !files;
+  panelCompare.hidden = files;
+}
+
+function updatePreviewVisibility() {
+  preview.hidden = !previewRun;
+  previewEmpty.hidden = !!previewRun;
 }
 
 function updateControls() {
@@ -93,7 +175,9 @@ function invalidate() {
   previewRun = undefined;
   checkedFiles.clear();
   if (dialog.open) dialog.close();
-  preview.hidden = true;
+  updatePreviewVisibility();
+  resetPreviewComparison();
+  updateCompareControls();
   updateControls();
 }
 
@@ -322,6 +406,7 @@ scopeForm.addEventListener('submit', async event => {
   const webApi = includeWebApi.checked;
   const run = new AbortController();
   invalidate();
+  selectTab('files');
   activeRun = run;
   updateControls();
   const log = ['Reading form metadata…'];
@@ -342,7 +427,9 @@ scopeForm.addEventListener('submit', async event => {
     log.push(...warnings.map(warning => `Warning: ${warning}`), summary);
     previewRun = { connectionId: selected.id, environment: result.source.environment, snapshot, files: plan.files, log };
     renderDeclarations(plan.files);
-    preview.hidden = false;
+    updatePreviewVisibility();
+    selectTab('files');
+    updateCompareControls();
     message(warnings.length ? `${summary} View log for ${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}.` : summary);
   } catch (error) {
     if (activeRun === run) message(error instanceof Error ? error.message : 'Generation failed.', true);
@@ -401,6 +488,111 @@ async function save(kind: 'snapshot' | 'folder' | 'archive') {
 saveButton.addEventListener('click', () => { void save('folder'); });
 archiveButton.addEventListener('click', () => { void save('archive'); });
 snapshotButton.addEventListener('click', () => { void save('snapshot'); });
+
+async function pickSnapshot(side: 'baseline' | 'target') {
+  if (!toolbox?.fileSystem) {
+    compareMessage('Open this tool inside Power Platform ToolBox to choose snapshot files.', true);
+    return;
+  }
+  const sequence = side === 'baseline' ? ++baselinePick : ++targetPick;
+  const current = () => (side === 'baseline' ? baselinePick : targetPick) === sequence;
+  const button = side === 'baseline' ? compareBaselinePick : compareTargetPick;
+  const label = side === 'baseline' ? compareBaselineFile : compareTargetFile;
+  compareMessage('');
+  button.disabled = true;
+  try {
+    const path = await toolbox.fileSystem.selectPath({
+      type: 'file',
+      title: side === 'baseline' ? 'Choose a baseline snapshot' : 'Choose a snapshot to compare',
+      filters: [{ name: 'Snapshot JSON', extensions: ['json'] }],
+    });
+    if (path === null) return;
+    const text = await toolbox.fileSystem.readText(path);
+    if (!current()) return;
+    const source: CompareSource = { name: fileLabel(path), snapshot: parseSnapshotText(text, side) };
+    if (side === 'baseline') baseline = source;
+    else target = source;
+    label.textContent = source.name;
+    clearComparison();
+  } catch (error) {
+    if (!current()) return;
+    if (side === 'baseline') baseline = undefined;
+    else target = undefined;
+    label.textContent = 'No file chosen.';
+    clearComparison();
+    compareMessage(error instanceof Error ? error.message : 'Could not read the snapshot.', true);
+  } finally {
+    if (current()) updateCompareControls();
+  }
+}
+
+function renderComparison(report: SnapshotDiffReport, beforeName: string, afterName: string) {
+  const view = comparisonView(report);
+  compareRows.replaceChildren(...view.changes.map(change => {
+    const row = document.createElement('tr');
+    row.dataset.impact = change.impact;
+    row.insertCell().textContent = change.impact;
+    row.insertCell().textContent = change.location;
+    row.insertCell().textContent = change.message;
+    const values = document.createElement('td');
+    values.textContent = change.before === null && change.after === null
+      ? '—' : `${change.before ?? '—'} → ${change.after ?? '—'}`;
+    row.append(values);
+    return row;
+  }));
+  compareDiagnostics.replaceChildren(...view.diagnostics.map(diagnostic => {
+    const item = document.createElement('li');
+    item.textContent = diagnostic;
+    return item;
+  }));
+  compareDiagnostics.hidden = view.diagnostics.length === 0;
+  const { potentiallyBreaking, additive, informational } = view.summary;
+  const total = view.changes.length;
+  compareSummary.textContent = total === 0
+    ? `No changes between ${beforeName} and ${afterName}.`
+    : `${total} ${total === 1 ? 'change' : 'changes'} between ${beforeName} and ${afterName}: ` +
+      `${potentiallyBreaking} potentially breaking, ${additive} additive, ${informational} informational.`;
+  compareMessage('');
+  compareOutput.hidden = false;
+}
+
+compareBaselinePick.addEventListener('click', () => { void pickSnapshot('baseline'); });
+compareTargetPick.addEventListener('click', () => { void pickSnapshot('target'); });
+compareUsePreview.addEventListener('change', () => {
+  if (compareUsePreview.checked) {
+    target = undefined;
+    compareTargetFile.textContent = 'No file chosen.';
+  }
+  clearComparison();
+  compareMessage('');
+  updateCompareControls();
+});
+compareRun.addEventListener('click', () => {
+  const before = baseline;
+  const after = chosenTarget();
+  if (!before || !after) return;
+  clearComparison();
+  let report: SnapshotDiffReport;
+  try {
+    report = compareSnapshots(before.snapshot, after.snapshot);
+  } catch (error) {
+    compareMessage(error instanceof Error ? error.message : 'Comparison failed.', true);
+    return;
+  }
+  renderComparison(report, before.name, after.name);
+});
+
+const tabButtons: ReadonlyArray<readonly [HTMLButtonElement, 'files' | 'compare']> = [
+  [tabFiles, 'files'], [tabCompare, 'compare'],
+];
+for (const [button, name] of tabButtons) button.addEventListener('click', () => selectTab(name));
+tabList.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  const next = activeTab === 'files' ? 'compare' : 'files';
+  selectTab(next);
+  (next === 'files' ? tabFiles : tabCompare).focus();
+});
 
 if (toolbox?.connections && dataverse) {
   toolbox.events.on((_, payload) => {

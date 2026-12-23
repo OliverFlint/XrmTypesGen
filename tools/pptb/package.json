@@ -18,7 +18,7 @@
     "readmeUrl": "https://raw.githubusercontent.com/OliverFlint/XrmTypesGen/main/tools/pptb/README.md"
   },
   "features": {
-    "connections": 1,
+    "connections": { "min": 0, "max": 1 },
     "minAPI": "1.2.7"
   },
   "keywords": [

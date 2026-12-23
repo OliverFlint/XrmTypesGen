@@ -1,24 +1,36 @@
 # Form TypeScript Generator
 
-Generate TypeScript declarations for Dataverse **Main** and **Quick Create** forms in Power Platform ToolBox. The declarations extend `@types/xrm` with typed attributes, controls, tabs, sections, and form headers. The tool shares its generator and snapshot format with the `xrmtypesgen` CLI.
+Generate TypeScript declarations for Dataverse **Main** and **Quick Create** forms in Power Platform ToolBox. The declarations extend `@types/xrm` with typed attributes, controls, tabs, sections, and form headers. The tool shares its generator and snapshot format with the `xrmtypesgen` CLI, and can compare saved snapshots offline to show what changed between captures.
 
 ## Install and connect
 
 1. In Power Platform ToolBox Desktop, search the Marketplace for **Form TypeScript Generator** and install it.
-2. Open the tool and assign one Dataverse connection with permission to read form and column metadata.
+2. Open the tool and assign one Dataverse connection with permission to read form and column metadata. The connection is only required to generate declarations; comparing two saved snapshot files works without one.
 
 PPTB Desktop 1.2.7 or later is required. [PPTB installation guide](https://docs.powerplatformtoolbox.com/tool-installation)
 
 ## Generate and export
 
+The workspace has two tabs: **Generated files** and **Compare snapshots**. Generation results appear on **Generated files**; snapshot comparison is on its own tab.
+
 1. Choose **Solution** to select one solution or **Tables** to select one or more tables. Search by display name or by the solution unique name or table logical name.
-2. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery.
+2. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery. The workspace switches to the **Generated files** tab.
 3. Select **Preview** on a file row to inspect its TypeScript. The **Type** column identifies form declarations, Choice constants, and Web API types. Select **View log** to see generation progress and warnings.
 4. Check the files you want and select **Save selected to folder**. This preserves the generated `Xrm/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all files as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
 
 Solution scope includes Main and Quick Create forms listed as components of the selected solution. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
 
 Select **Include typed Web API declarations** to export the optional `Xrm.Ext.WebApi.Client` interface from the full schemas of the selected tables, including tables without supported forms. For a solution, this includes its table components and the tables of its selected forms. When captured choice options have labels, the export includes an importable `Xrm/Choices.ts` module.
+
+## Compare snapshots
+
+Open the **Compare snapshots** tab to review what changed between two captures before you export. It uses the same comparison as the CLI and reads only the selected files.
+
+1. Choose a **Baseline snapshot** file. Use a snapshot saved by this tool or by the CLI's `--snapshot-out`.
+2. Compare it with another snapshot file, or check **Use current preview** to compare against the snapshot already generated in the current session. The preview option is available after a successful **Generate preview** and does not fetch metadata again.
+3. Select **Compare**. The result lists each change with its impact (`potentially-breaking`, `additive`, or `informational`), a metadata location, and the before and after values where they apply. Notices appear when the two snapshots use different environments or different capture scopes.
+
+Comparison is offline and independent of generation: comparing two saved files needs no Dataverse connection and does not change your output, manifest, or snapshot files. The baseline and target may use different capture scopes; the tool compares the shared scope and shows a diagnostic when the selectors differ, so a form or table outside the shared scope is reported as informational rather than as a removal or addition. Changed metadata codes and locations match the CLI's `xrmtypesgen snapshot diff --json` report.
 
 ## Screenshots
 
@@ -45,7 +57,7 @@ For live generation, use **Copy CLI command** after selecting a scope. The copie
 
 - Reads published form and column metadata through the assigned PPTB connection. Dataverse access is read-only.
 - Writes local declarations, a ZIP archive, or a JSON snapshot when you choose a destination. Snapshots include the Dataverse environment URL and form and column identifiers. Store them with your other environment metadata.
-- Copies the CLI command to your clipboard when requested. The command contains the scope and environment URL. The tool sends no telemetry and uses no publisher-controlled service.
+- Reads the snapshot files you select for comparison and copies the CLI command to your clipboard when requested. The copied command contains the scope and environment URL. The tool sends no telemetry and uses no publisher-controlled service.
 
 ## Support and source
 

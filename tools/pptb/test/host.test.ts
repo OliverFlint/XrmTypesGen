@@ -9,6 +9,7 @@ import { saveDeclarationsToFolder } from '../src/folder-export';
 import { outputLabels } from '../src/output-labels';
 import { buildCliCommand, collectMetadata, loadLookupOptions, parseSelection } from '../src/host';
 import type { Host } from '../src/host';
+import { comparisonView, compareSnapshots, displayText, locationPath, parseSnapshotText } from '../src/snapshot-compare';
 
 const connection = { id: 'host-test', url: 'https://test.crm.dynamics.com/', name: 'Sandbox', environment: 'Dev' };
 const selection = { kind: 'entities', names: ['account'] } as const;
@@ -305,4 +306,49 @@ test('retries a throttled form query according to the host retry header', async 
   const result = await collectMetadata(host, connection, { ...selection, names: ['account'] }, signal(), progress);
   assert.equal(result.forms.length, 1);
   assert.equal(calls, 2);
+});
+
+test('compares two snapshots offline and renders view rows with impacts and locations', () => {
+  const before = parseSnapshot(readFileSync('../../test/fixtures/snapshot-diff-before.json', 'utf8'));
+  const after = parseSnapshot(readFileSync('../../test/fixtures/snapshot-diff-after.json', 'utf8'));
+  const report = compareSnapshots(before, after);
+  assert.equal(report.version, 1);
+  assert.ok(report.summary.potentiallyBreaking > 0);
+  assert.ok(report.summary.additive > 0);
+
+  const view = comparisonView(report);
+  assert.equal(view.changes.length, report.changes.length);
+  assert.deepEqual(view.summary, report.summary);
+  for (const change of view.changes) {
+    assert.ok(change.location.startsWith('$['));
+    assert.ok(['potentially-breaking', 'additive', 'informational'].includes(change.impact));
+    assert.ok(change.message.length > 0);
+  }
+  assert.deepEqual(comparisonView(compareSnapshots(before, before)), {
+    changes: [], diagnostics: [], summary: { potentiallyBreaking: 0, additive: 0, informational: 0 },
+  });
+});
+
+test('reports which snapshot failed to parse and surfaces scope differences as diagnostics', () => {
+  assert.throws(() => parseSnapshotText('not JSON', 'baseline'), /baseline snapshot could not be read/);
+  const before = parseSnapshot(readFileSync('../../test/fixtures/snapshot-diff-before.json', 'utf8'));
+  const after = structuredClone(before);
+  after.source.selection = { kind: 'all' };
+  const report = compareSnapshots(before, after);
+  assert.ok(report.diagnostics.some(message => /capture scopes/i.test(message)));
+  assert.equal(report.summary.potentiallyBreaking, 0);
+});
+
+test('escapes control and formatting characters so captured metadata cannot alter the display', () => {
+  const name = 'name\u001b[31m\n\u202e';
+  assert.equal(displayText(name), 'name\\u001b[31m\\u000a\\u202e');
+  assert.equal(locationPath(['tables', 'contact', 'attributes', name]), '$["tables"]["contact"]["attributes"]["name\\u001b[31m\\n\\u202e"]');
+  const before = parseSnapshot(readFileSync('../../test/fixtures/snapshot-diff-before.json', 'utf8'));
+  const changed = structuredClone(before);
+  changed.forms[0].name = name;
+  const view = comparisonView(compareSnapshots(before, changed));
+  assert.ok(view.changes.length > 0);
+  for (const change of view.changes) {
+    assert.doesNotMatch(`${change.location}${change.message}${change.before ?? ''}${change.after ?? ''}`, /[\u001b\u202e]/u);
+  }
 });

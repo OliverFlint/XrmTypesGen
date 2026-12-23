@@ -37,24 +37,67 @@
       </form>
       <div class="workspace">
         <p id="status" role="status" aria-live="polite"></p>
-        <section id="preview" aria-labelledby="preview-title" hidden>
-          <h2 id="preview-title">Generated files</h2>
-          <div class="actions output-actions">
-            <button id="save-selected" class="primary" type="button" disabled>Save selected to folder</button>
-            <button id="view-log" type="button">View log</button>
-            <button id="save-archive" type="button">Save all files as ZIP</button>
-            <button id="save-snapshot" type="button">Save snapshot</button>
+        <div id="tabs" class="tabs" role="tablist" aria-label="Workspace view">
+          <button id="tab-files" class="tab" type="button" role="tab" aria-selected="true" aria-controls="panel-files">Generated files</button>
+          <button id="tab-compare" class="tab" type="button" role="tab" aria-selected="false" aria-controls="compare" tabindex="-1">Compare snapshots</button>
+        </div>
+        <section id="panel-files" class="tab-panel" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
+          <p id="preview-empty">Choose a scope and select <strong>Generate preview</strong> to see the generated files here.</p>
+          <section id="preview" hidden>
+            <div class="actions output-actions">
+              <button id="save-selected" class="primary" type="button" disabled>Save selected to folder</button>
+              <button id="view-log" type="button">View log</button>
+              <button id="save-archive" type="button">Save all files as ZIP</button>
+              <button id="save-snapshot" type="button">Save snapshot</button>
+            </div>
+            <p id="selection-count" role="status"></p>
+            <div class="declaration-table" tabindex="0" role="region" aria-label="Generated files">
+              <table aria-label="Generated files">
+                <thead><tr>
+                  <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all files"></th>
+                  <th scope="col">File</th><th scope="col">Table</th><th scope="col">Type</th>
+                  <th scope="col">Preview</th>
+                </tr></thead>
+                <tbody id="declaration-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+        <section id="compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" tabindex="0" hidden>
+          <p>Compare two saved snapshots, or a saved snapshot with the current preview, to see changes that may affect TypeScript consumers. Comparison is offline: it does not read Dataverse or change your files.</p>
+          <div class="compare-inputs">
+            <div>
+              <label for="compare-baseline-pick">Baseline snapshot</label>
+              <div class="file-picker">
+                <button id="compare-baseline-pick" type="button">Choose file…</button>
+                <span id="compare-baseline-file" role="status">No file chosen.</span>
+              </div>
+            </div>
+            <div>
+              <label for="compare-target-pick">Compare with</label>
+              <label class="inline"><input id="compare-use-preview" type="checkbox" disabled> Use current preview</label>
+              <div class="file-picker">
+                <button id="compare-target-pick" type="button">Choose file…</button>
+                <span id="compare-target-file" role="status">No file chosen.</span>
+              </div>
+            </div>
           </div>
-          <p id="selection-count" role="status"></p>
-          <div class="declaration-table" tabindex="0" role="region" aria-label="Generated files">
-            <table aria-labelledby="preview-title">
-              <thead><tr>
-                <th scope="col"><input id="select-all" type="checkbox" aria-label="Select all files"></th>
-                <th scope="col">File</th><th scope="col">Table</th><th scope="col">Type</th>
-                <th scope="col">Preview</th>
-              </tr></thead>
-              <tbody id="declaration-rows"></tbody>
-            </table>
+          <div class="actions">
+            <button id="compare-run" class="primary" type="button" disabled>Compare</button>
+          </div>
+          <p id="compare-status" role="status" aria-live="polite"></p>
+          <div id="compare-output" hidden>
+            <p id="compare-summary" role="status" aria-live="polite"></p>
+            <div class="declaration-table compare-table" tabindex="0" role="region" aria-label="Snapshot changes">
+              <table aria-label="Snapshot changes">
+                <thead><tr>
+                  <th scope="col">Impact</th><th scope="col">Location</th>
+                  <th scope="col">Change</th><th scope="col">Before → After</th>
+                </tr></thead>
+                <tbody id="compare-rows"></tbody>
+              </table>
+            </div>
+            <ul id="compare-diagnostics" aria-label="Diagnostics" hidden></ul>
           </div>
         </section>
       </div>
