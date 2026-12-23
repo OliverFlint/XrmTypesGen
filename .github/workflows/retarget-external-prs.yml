@@ -1,0 +1,22 @@
+name: Retarget external PRs to dev
+on:
+  pull_request_target:
+    types: [opened, reopened]
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  retarget:
+    if: github.actor != github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move PR base branch to dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api -X PATCH "repos/${REPO}/pulls/${PR_NUMBER}" -f base="dev"
+          gh pr comment "${PR_NUMBER}" --body "Moved this PR's base branch from \`main\` to \`dev\`."
