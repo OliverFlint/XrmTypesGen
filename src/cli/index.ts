@@ -7,8 +7,21 @@ import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot }
 import type { Selection, Snapshot, Source } from '../core';
 import { environmentOrigin, loadDataverse } from './dataverse';
 import { applyOutput } from './output';
+import { runSnapshotDiff, snapshotDiffHelp } from './snapshot-diff';
 
-const help = `Usage: xrmtypesgen generate [options]
+const rootHelp = `Usage: xrmtypesgen <command> [options]
+
+Commands
+  generate [options]                        Generate Dataverse TypeScript declarations
+  snapshot diff <before.json> <after.json>  Compare two local metadata snapshots
+
+Run xrmtypesgen generate --help or xrmtypesgen snapshot diff --help for details.
+
+  -h, --help       Show help
+  -V, --version    Show version
+`;
+
+const generateHelp = `Usage: xrmtypesgen generate [options]
 
 Generate TypeScript declarations for Dataverse Main and Quick Create forms.
 
@@ -155,7 +168,7 @@ async function checkSnapshotDestination(path: string): Promise<void> {
 
 async function run(args: string[], signal: AbortSignal): Promise<number> {
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
-    process.stdout.write(help);
+    process.stdout.write(rootHelp);
     return 0;
   }
   if (args.length === 1 && ['--version', '-V'].includes(args[0])) {
@@ -163,10 +176,18 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
     process.stdout.write(`${packageInfo.version}\n`);
     return 0;
   }
-  if (args[0] !== 'generate') throw new UsageError('Expected xrmtypesgen generate. Run xrmtypesgen --help for usage.');
+  if (args[0] === 'snapshot') {
+    if (args.length === 2 && ['--help', '-h'].includes(args[1])) {
+      process.stdout.write(snapshotDiffHelp);
+      return 0;
+    }
+    if (args[1] === 'diff') return runSnapshotDiff(args.slice(2), signal);
+    throw new UsageError('Expected xrmtypesgen snapshot diff. Run xrmtypesgen snapshot diff --help for usage.');
+  }
+  if (args[0] !== 'generate') throw new UsageError('Expected generate or snapshot diff. Run xrmtypesgen --help for usage.');
   const values = parseOptions(args.slice(1));
   if (values.help) {
-    process.stdout.write(help);
+    process.stdout.write(generateHelp);
     return 0;
   }
   if (values.check && (values.prune || values['snapshot-out'] !== undefined)) {

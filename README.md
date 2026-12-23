@@ -43,6 +43,41 @@ npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types --check
 
 `--check` exits with code `3` if the output needs updating. Use a separate output folder for each environment and scope, and start with a fresh folder when migrating v1 declarations. The CLI tracks the files it owns in `.xrmtypesgen.json`.
 
+## Compare snapshots offline
+
+Compare two saved metadata snapshots to see changes that may affect TypeScript consumers. The command reads only the two files: it does not connect to Dataverse, generate declarations, or change the output folder or manifest.
+
+```sh
+npx xrmtypesgen snapshot diff before.json after.json
+npx xrmtypesgen snapshot diff before.json after.json --json --fail-on-breaking
+```
+
+The two snapshots may use different capture selectors. The diff compares the shared scope and reports a diagnostic when the selectors differ. A form or table that appears on only one side is potentially breaking or additive only when both captures could have included its table; otherwise it is informational, because the difference may only reflect the selection. The order of entity names and other captured collections does not matter. Comparing different environments is allowed with an informational diagnostic.
+
+The diff matches Main and Quick Create forms by GUID and compares their named tabs, sections, controls (including headers and captured Quick View children), and bound attributes. It also compares captured table columns, column types, numeric Choice values, localized Choice labels, lookup targets, business process fields, and Web API read, create, and update flags.
+
+- **Potentially breaking:** confirmed removals, column type changes, changed control bindings, narrower Choice or lookup sets, and Web API capabilities changing from `true` to `false`.
+- **Additive:** confirmed additions, such as a new column, Choice value, or lookup target, and Web API capabilities changing from `false` to `true`.
+- **Informational:** an omitted Quick View capture is not the same as an explicit empty child list. Version 1 snapshots do not record whether both captures included full table coverage, so a schema-only table appearing on one side or a table disappearing from capture does not establish a change to Dataverse table membership. A form or table whose table is outside the shared capture scope is likewise informational. Duplicate or unnamed layout entries may not be individually matchable; losing a unique typed lookup to a duplicate name is still potentially breaking.
+
+Choice labels reflect the locale of the user who captured the snapshot. A confirmed label change or removal is potentially breaking because it may affect the names exported by `Xrm/Choices.ts` without changing numeric values. A change can come from a different capture language rather than a Dataverse customization, so use the same capture language when comparing Choice constants. The report describes captured metadata, not runtime permissions or a guarantee that consuming code compiles. Use `generate --check` separately to check whether generated files need updating.
+
+The default output is a readable report. `--json` prints a versioned report with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Report format version, currently `1`. |
+| `changes` | Each change has a machine-readable `code`, an `impact` (`potentially-breaking`, `additive`, or `informational`), a `location` array of string or number segments, a human-readable `message`, and optional `before` and `after` JSON values. For example, `["tables", "contact", "attributes", "statuscode", "options", 1]` identifies Choice value `1`. Forms are located by GUID; `-1` under `tabs` or `sections` identifies an unnamed group, not an array index. |
+| `diagnostics` | Array of explanatory strings, such as a cross-environment notice or a capture-scope difference. |
+| `summary` | Counts of changes by impact: `potentiallyBreaking`, `additive`, and `informational`. Diagnostics are not counted as changes. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Comparison succeeded. Differences alone do not cause failure by default. |
+| `3` | `--fail-on-breaking` was set and the report contains at least one potentially breaking change. The report is still printed. |
+| `2` | Invalid command usage, such as a missing path or unknown option. |
+| `1` | Comparison failed, for example because a snapshot could not be read or parsed. |
+
 ## Use the generated types
 
 Include the generated `.d.ts` files in your TypeScript project. Use the namespace from the declaration for the form you’re working with.

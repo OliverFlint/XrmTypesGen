@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -25,6 +25,14 @@ try {
   assert(!fs.existsSync(path.join(workspace, 'types')));
 
   fs.copyFileSync(path.join(repository, 'test/fixtures/contact-example.snapshot.json'), path.join(workspace, 'forms.json'));
+  const report = JSON.parse(cli('snapshot', 'diff', 'forms.json', 'forms.json', '--json', '--fail-on-breaking'));
+  assert.deepEqual(report, {
+    version: 1,
+    changes: [],
+    diagnostics: [],
+    summary: { potentiallyBreaking: 0, additive: 0, informational: 0 },
+  });
+  assert(!fs.existsSync(path.join(workspace, 'types')));
   cli('generate', '--snapshot-in', 'forms.json');
   assert(!fs.existsSync(path.join(workspace, 'types/Xrm/WebApi.d.ts')));
   cli('generate', '--snapshot-in', 'forms.json', '--web-api');
@@ -36,6 +44,12 @@ try {
   const schema = JSON.parse(fs.readFileSync(path.join(workspace, 'forms.json'), 'utf8'));
   schema.forms = [];
   fs.writeFileSync(path.join(workspace, 'schema.json'), JSON.stringify(schema));
+  const breakingDiff = spawnSync(process.execPath, [npm, 'exec', '--offline', '--', 'xrmtypesgen',
+    'snapshot', 'diff', 'forms.json', 'schema.json', '--json', '--fail-on-breaking'], {
+    cwd: workspace, encoding: 'utf8',
+  });
+  assert.equal(breakingDiff.status, 3, breakingDiff.stderr);
+  assert(JSON.parse(breakingDiff.stdout).summary.potentiallyBreaking > 0);
   cli('generate', '--snapshot-in', 'schema.json', '--web-api', '--out', 'schema-types');
   assert.equal(
     fs.readFileSync(path.join(workspace, 'schema-types/Xrm/WebApi.d.ts'), 'utf8'),
@@ -134,7 +148,7 @@ form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.ge
       ]);
     })().then(() => clearTimeout(guard), error => { console.error(error); process.exit(1); });
   `], { cwd: workspace, stdio: 'inherit' });
-  console.log('Packed CLI generated declarations that passed strict consumer type checking and paging.');
+  console.log('Packed CLI compared snapshots offline and generated declarations that passed strict consumer type checking and paging.');
 } finally {
   fs.rmSync(workspace, { recursive: true, force: true });
 }
