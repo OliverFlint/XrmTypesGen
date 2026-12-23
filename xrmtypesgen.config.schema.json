@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XrmTypesGen configuration",
+  "description": "Version-controlled settings for `xrmtypesgen generate`. Values here are defaults for the corresponding CLI options; an explicit CLI argument always takes precedence. Credentials and client secrets must never be stored here and must be supplied through environment variables or CLI arguments instead. Destructive operations such as --prune cannot be enabled from a config file.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dataverse environment URL. Equivalent to the --url option."
+    },
+    "tenant": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Microsoft Entra tenant ID or verified domain. Equivalent to the --tenant option."
+    },
+    "clientId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Microsoft Entra application (client) ID. Equivalent to the --client-id option. The client secret itself must be supplied via the XRM_CLIENT_SECRET environment variable, never this file."
+    },
+    "auth": {
+      "description": "Authentication mode. Equivalent to the --auth option.",
+      "enum": [
+        "azure-cli",
+        "device-code",
+        "client-secret"
+      ]
+    },
+    "solution": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Select forms in a solution by unique name. Equivalent to the --solution option."
+    },
+    "entities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Select forms by table logical names. Equivalent to the comma-separated --entities option."
+    },
+    "all": {
+      "type": "boolean",
+      "description": "Explicitly select all supported forms. Equivalent to the --all option."
+    },
+    "out": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Declarations output directory. Equivalent to the --out option. A relative path resolves from the directory containing this config file."
+    },
+    "snapshotIn": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Replay a local metadata snapshot without contacting Dataverse. Equivalent to the --snapshot-in option. A relative path resolves from the directory containing this config file."
+    },
+    "snapshotOut": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Save live metadata to a new snapshot file. Equivalent to the --snapshot-out option. A relative path resolves from the directory containing this config file."
+    },
+    "check": {
+      "type": "boolean",
+      "description": "Exit 3 when existing output would change. Equivalent to the --check option."
+    },
+    "webApi": {
+      "type": "boolean",
+      "description": "Generate opt-in typed Xrm.WebApi interfaces. Equivalent to the --web-api option."
+    }
+  }
+}

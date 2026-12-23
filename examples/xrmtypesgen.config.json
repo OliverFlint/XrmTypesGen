@@ -1,0 +1,10 @@
+{
+  "$schema": "../xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "tenant": "00000000-0000-0000-0000-000000000000",
+  "clientId": "11111111-1111-1111-1111-111111111111",
+  "auth": "device-code",
+  "entities": ["contact", "account"],
+  "out": "types",
+  "webApi": true
+}

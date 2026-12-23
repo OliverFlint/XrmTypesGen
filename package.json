@@ -37,6 +37,7 @@
   "files": [
     "dist/cli/**/*.js",
     "dist/core/**/*.js",
+    "xrmtypesgen.config.schema.json",
     "!**/*.test.js"
   ]
 }

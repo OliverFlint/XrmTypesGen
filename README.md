@@ -32,6 +32,83 @@ Choose one live scope per command:
 
 For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and pass `--tenant` to XrmTypesGen if needed. The [Contact examples](examples/contact) show complete commands for Azure CLI, direct device-code, and CI client-secret authentication. Run `npx xrmtypesgen generate --help` for all options.
 
+## Configure with xrmtypesgen.config.json
+
+Put repeated options in an `xrmtypesgen.config.json` file instead of passing them on every command. The CLI discovers `xrmtypesgen.config.json` in the working directory automatically, and `--config <file>` loads a specific file instead. Add `"$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json"` so editors that understand JSON Schema validate the file and complete the property names. The [example configuration](examples/xrmtypesgen.config.json) uses synthetic placeholder values.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `url` | string | Dataverse environment URL (`--url`). |
+| `tenant` | string | Microsoft Entra tenant ID or verified domain (`--tenant`). |
+| `clientId` | string | Microsoft Entra application (client) ID (`--client-id`). |
+| `auth` | `"azure-cli"`, `"device-code"`, or `"client-secret"` | Authentication mode (`--auth`). |
+| `solution` | string | Select forms in a solution by unique name (`--solution`). |
+| `entities` | string[] | Select forms by table logical names (comma-separated on the command line with `--entities`). |
+| `all` | boolean | Select all supported forms (`--all`). |
+| `out` | string | Declarations directory (`--out`). Defaults to `types`. |
+| `snapshotIn` | string | Replay a local snapshot instead of contacting Dataverse (`--snapshot-in`). |
+| `snapshotOut` | string | Also save a live metadata snapshot to a new file (`--snapshot-out`). |
+| `check` | boolean | Exit with code `3` when existing output would change (`--check`). |
+| `webApi` | boolean | Generate opt-in typed `Xrm.WebApi` interfaces (`--web-api`). |
+
+Each property maps to the same command-line option. Precedence is command-line flags, then the configuration file, then the built-in defaults, including Boolean flags such as `--all`, `--check`, and `--web-api`. Existing commands that pass options directly keep working without a configuration file.
+
+A configuration file follows the same rules as the command line:
+
+- Set exactly one of `solution`, `entities`, or `all`.
+- `check` cannot be combined with `snapshotOut`.
+- `snapshotIn` cannot be combined with live options or `snapshotOut`.
+- Relative paths such as `out` and `snapshotIn` resolve from the directory that contains the configuration file, not the working directory.
+
+A configuration file holds connection and generation settings, never credentials. Do not store a client secret, password, or token in the file. For client-secret authentication, set `auth` and supply the secret through the `XRM_CLIENT_SECRET` environment variable. Device-code authentication still needs an interactive terminal, so it is not suitable for unattended runs.
+
+`--prune` stays an explicit command-line action and is not a configuration property, because deleting stale declarations is destructive and must be requested for a specific run.
+
+### LOCAL example
+
+Keep `xrmtypesgen.config.json` beside your TypeScript project and sign in with Azure CLI:
+
+```json
+{
+  "$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "tenant": "00000000-0000-0000-0000-000000000000",
+  "auth": "azure-cli",
+  "entities": ["contact", "account"],
+  "out": "types",
+  "webApi": true
+}
+```
+
+```sh
+az login --allow-no-subscriptions
+npx xrmtypesgen generate
+npx xrmtypesgen generate --check
+```
+
+Command-line flags override the file, so `npx xrmtypesgen generate --out src/types` writes to `src/types` for that run.
+
+### CI example
+
+For an automated run, keep the connection settings in the file and inject the client secret from your CI secret store. CI runs non-interactively: use `auth: "client-secret"` with `XRM_CLIENT_SECRET`, because device-code authentication needs an interactive terminal and Azure CLI sign-in needs an existing `az login`.
+
+```json
+{
+  "$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "tenant": "00000000-0000-0000-0000-000000000000",
+  "clientId": "11111111-1111-1111-1111-111111111111",
+  "auth": "client-secret",
+  "solution": "MySolution",
+  "out": "types",
+  "check": true
+}
+```
+
+```sh
+XRM_CLIENT_SECRET="$CONTOSO_CLIENT_SECRET" npx xrmtypesgen generate --check
+```
+
 ## Replay a snapshot offline
 
 Export a snapshot from the [PPTB tool](tools/pptb) or add `--snapshot-out forms.snapshot.json` to a live generation command. Replay it from a terminal without signing in to Dataverse.
