@@ -22,6 +22,16 @@ Solution scope includes Main and Quick Create forms listed as components of the 
 
 Select **Include typed Web API declarations** to export the optional `Xrm.Ext.WebApi.Client` interface from the full schemas of the selected tables, including tables without supported forms. For a solution, this includes its table components and the tables of its selected forms. When captured choice options have labels, the export includes an importable `Xrm/Choices.ts` module.
 
+## Load and save a configuration
+
+Save the current generation scope and options to an `xrmtypesgen.config.json` file, or load one back, with **Save configuration** and **Load configuration**.
+
+1. Select **Save configuration** to write the current scope and options to `xrmtypesgen.config.json`. The tool saves the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`), and preserves the other fields from a previously loaded file such as `url`, `tenant`, `clientId`, `auth`, `out`, `snapshotIn`, `snapshotOut`, and `check`.
+2. Select **Load configuration** and choose a file. The tool applies its generation scope and Web API setting to the workspace. It uses the connection assigned in PPTB, so it does not use `url`, `tenant`, `clientId`, or `auth`.
+3. The file uses the same format and shared validation as the CLI's `xrmtypesgen generate`, so one `xrmtypesgen.config.json` can serve both this tool and the CLI. It validates against the same [`xrmtypesgen.config.schema.json`](https://github.com/OliverFlint/XrmTypesGen/blob/main/xrmtypesgen.config.schema.json) JSON Schema, so add `"$schema"` for editor validation; unrecognised fields are rejected exactly as in the CLI.
+
+Loading a configuration that sets `all: true` reports an error, because the PPTB UI cannot apply an `all` scope. Credentials and client secrets cannot be stored in the file, and `prune` stays a CLI-only action.
+
 ## Compare snapshots
 
 Open the **Compare snapshots** tab to review what changed between two captures before you export. It uses the same comparison as the CLI and reads only the selected files.

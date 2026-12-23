@@ -6,3 +6,5 @@ export { diffSnapshots } from './snapshot-diff';
 export type { SnapshotChange, SnapshotChangeImpact, SnapshotDiffReport, SnapshotDiffValue } from './snapshot-diff';
 export { describeError, escapeDisplayText, formatLocation } from './report';
 export type { ReportLocation } from './report';
+export { configFileName, ConfigError, parseGenerationConfig, serializeGenerationConfig, validateGenerationConfig } from './config';
+export type { GenerationConfig } from './config';

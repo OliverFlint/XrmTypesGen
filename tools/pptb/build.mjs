@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,9 +7,14 @@ import { build } from 'esbuild';
 if (process.argv.includes('--test')) {
   const directory = await mkdtemp(join(tmpdir(), 'xrmtypesgen-pptb-'));
   try {
-    const outfile = join(directory, 'host.test.cjs');
-    await build({ entryPoints: ['test/host.test.ts'], outfile, bundle: true, platform: 'node' });
-    const result = spawnSync(process.execPath, ['--test', outfile], { stdio: 'inherit' });
+    const entryPoints = (await readdir('test'))
+      .filter(name => name.endsWith('.test.ts'))
+      .sort()
+      .map(name => join('test', name));
+    await build({ entryPoints, outbase: 'test', outdir: directory, outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node' });
+    // The test runner treats a bare directory as a file, so discover the built
+    // tests with a glob over the output directory instead.
+    const result = spawnSync(process.execPath, ['--test', join(directory, '**', '*.test.cjs')], { stdio: 'inherit' });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
   } finally {

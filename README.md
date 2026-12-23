@@ -64,6 +64,8 @@ A configuration file holds connection and generation settings, never credentials
 
 `--prune` stays an explicit command-line action and is not a configuration property, because deleting stale declarations is destructive and must be requested for a specific run.
 
+The [PPTB tool](tools/pptb) can load and save the same `xrmtypesgen.config.json`, applying the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`) through its assigned connection and preserving the other fields, so one configuration file can serve both the CLI and the tool.
+
 ### LOCAL example
 
 Keep `xrmtypesgen.config.json` beside your TypeScript project and sign in with Azure CLI:

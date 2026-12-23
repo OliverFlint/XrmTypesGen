@@ -1,8 +1,10 @@
 /// <reference types="@pptb/types" />
 
-import { normalizeMetadata, planDeclarations, serializeSnapshot } from '../../../src/core';
-import type { Snapshot, SnapshotDiffReport } from '../../../src/core';
+import { ConfigError, normalizeMetadata, planDeclarations, serializeSnapshot } from '../../../src/core';
+import type { GenerationConfig, Snapshot, SnapshotDiffReport } from '../../../src/core';
 import { declarationArchive } from './archive';
+import { loadConfigText, readScope, saveConfigText, withScope } from './config';
+import type { ToolScope } from './config';
 import { highlightDeclaration } from './declaration-highlight';
 import { saveDeclarationsToFolder } from './folder-export';
 import { outputLabels } from './output-labels';
@@ -26,6 +28,8 @@ const selectedItems = element('scope-selected');
 const generate = element<HTMLButtonElement>('generate');
 const includeWebApi = element<HTMLInputElement>('web-api');
 const copyCli = element<HTMLButtonElement>('copy-cli');
+const loadConfigButton = element<HTMLButtonElement>('load-config');
+const saveConfigButton = element<HTMLButtonElement>('save-config');
 const cancel = element<HTMLButtonElement>('cancel');
 const status = element('status');
 const preview = element('preview');
@@ -85,6 +89,9 @@ let refreshSequence = 0;
 let lookupRun: AbortController | undefined;
 let availableOptions: LookupOption[] = [];
 const chosenOptions = new Map<string, LookupOption>();
+let loadedConfig: GenerationConfig | undefined;
+let pendingScope: { scope: ToolScope; source: string } | undefined;
+let configBusy = false;
 const checkedFiles = new Set<string>();
 let saving = false;
 let previewRun: {
@@ -166,6 +173,8 @@ function updatePreviewVisibility() {
 function updateControls() {
   generate.disabled = !connection || !!activeRun || chosenOptions.size === 0;
   copyCli.disabled = generate.disabled;
+  loadConfigButton.disabled = configBusy;
+  saveConfigButton.disabled = configBusy || chosenOptions.size === 0;
   cancel.hidden = !activeRun;
 }
 
@@ -330,6 +339,23 @@ function resetLookup() {
   renderSelected();
 }
 
+function applyLoadedScope(scope: ToolScope, source: string) {
+  const missing: string[] = [];
+  chosenOptions.clear();
+  for (const name of scope.names) {
+    const match = availableOptions.find(option => option.name.toLowerCase() === name.toLowerCase());
+    const option = match ?? { name, label: name };
+    chosenOptions.set(option.name, option);
+    if (!match) missing.push(name);
+  }
+  renderOptions();
+  renderSelected();
+  updateControls();
+  message(missing.length
+    ? `Loaded ${source}. Not found in the lookup; kept by name: ${missing.join(', ')}.`
+    : `Loaded ${source}.`);
+}
+
 async function refreshLookup() {
   resetLookup();
   updateControls();
@@ -347,7 +373,14 @@ async function refreshLookup() {
     if (run.signal.aborted || connection !== selected) return;
     availableOptions = options;
     search.disabled = false;
-    renderOptions();
+    const pending = pendingScope;
+    if (pending) {
+      pendingScope = undefined;
+      applyLoadedScope(pending.scope, pending.source);
+    } else {
+      renderOptions();
+    }
+    updateControls();
   } catch {
     if (run.signal.aborted || connection !== selected) return;
     lookupHint.textContent = 'Could not load items from Dataverse. ';
@@ -360,6 +393,7 @@ async function refreshLookup() {
 }
 
 scopeType.addEventListener('change', () => {
+  pendingScope = undefined;
   element('scope-label').textContent = scopeKind() === 'solution' ? 'Find a solution' : 'Find tables';
   void refreshLookup();
   scopeChanged();
@@ -382,6 +416,79 @@ copyCli.addEventListener('click', async () => {
     message(error instanceof Error ? error.message : 'Could not copy the CLI command.', true);
   }
 });
+async function loadConfiguration() {
+  if (!toolbox?.fileSystem) {
+    message('Open this tool inside Power Platform ToolBox to load a configuration file.', true);
+    return;
+  }
+  if (configBusy) return;
+  configBusy = true;
+  updateControls();
+  try {
+    const path = await toolbox.fileSystem.selectPath({
+      type: 'file',
+      title: 'Load configuration',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (path === null) {
+      message('Load cancelled.');
+      return;
+    }
+    const text = await toolbox.fileSystem.readText(path);
+    const source = fileLabel(path);
+    const config = loadConfigText(text, source);
+    loadedConfig = config;
+    const scope = readScope(config);
+    includeWebApi.checked = scope.webApi;
+    scopeType.value = scope.kind;
+    element('scope-label').textContent = scope.kind === 'solution' ? 'Find a solution' : 'Find tables';
+    pendingScope = { scope, source };
+    invalidate();
+    await refreshLookup();
+    if (pendingScope?.scope === scope) {
+      message(`Loaded ${source}. The saved selection will be applied when the lookup loads.`);
+    }
+  } catch (error) {
+    message(error instanceof ConfigError ? error.message
+      : error instanceof Error ? error.message : 'Could not load the configuration.', true);
+  } finally {
+    configBusy = false;
+    updateControls();
+  }
+}
+
+async function saveConfiguration() {
+  if (!toolbox?.fileSystem) {
+    message('Open this tool inside Power Platform ToolBox to save a configuration file.', true);
+    return;
+  }
+  if (configBusy || chosenOptions.size === 0) return;
+  configBusy = true;
+  updateControls();
+  try {
+    const scope: ToolScope = {
+      kind: scopeKind(),
+      names: [...chosenOptions.keys()],
+      webApi: includeWebApi.checked,
+    };
+    const text = saveConfigText(withScope(loadedConfig, scope));
+    const path = await toolbox.fileSystem.saveFile(
+      'xrmtypesgen.config.json',
+      text,
+      [{ name: 'JSON', extensions: ['json'] }],
+    );
+    message(path ? `Saved configuration to ${path}.` : 'Save cancelled.');
+  } catch (error) {
+    message(error instanceof ConfigError ? error.message
+      : error instanceof Error ? error.message : 'Could not save the configuration.', true);
+  } finally {
+    configBusy = false;
+    updateControls();
+  }
+}
+
+loadConfigButton.addEventListener('click', () => { void loadConfiguration(); });
+saveConfigButton.addEventListener('click', () => { void saveConfiguration(); });
 selectAll.addEventListener('change', () => {
   checkedFiles.clear();
   rows.querySelectorAll<HTMLInputElement>('input').forEach(checkbox => {
