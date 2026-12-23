@@ -39,8 +39,8 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@pptb/types": "1.2.8",
-    "@pptb/validate": "1.0.5",
+    "@pptb/types": "1.2.9",
+    "@pptb/validate": "1.0.8",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
     "typescript": "5.9.3"

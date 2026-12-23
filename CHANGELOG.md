@@ -12,6 +12,10 @@
 
 - Replace the SDK `Xrm.RetrieveMultipleResult` return type with a generated `RetrieveMultipleResult<Row>` whose `nextLink` is optional, so consumers must narrow it before following a continuation. The CLI and PPTB tool share the Web API generator, so recapture snapshots to use the new paging type.
 
+### Fixed
+
+- Update the PPTB tool's development dependencies (`@pptb/validate` to 1.0.8 and `@pptb/types` to 1.2.9) so the transitive `tar` package moves from 7.5.24 to 8.1.12, resolving 18 Dependabot alerts. The published tool is unchanged, but installing the PPTB dev dependencies now requires Node.js 22 or newer.
+
 ## CLI 2.0.0-beta.7 and PPTB 0.1.6
 
 ### Fixed
