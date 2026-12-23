@@ -5,6 +5,11 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1,
+      "description": "JSON Schema reference for editor validation. It is ignored by the generator and preserved when the tool loads and saves the file."
+    },
     "url": {
       "type": "string",
       "minLength": 1,

@@ -3,6 +3,9 @@ export const configFileName = 'xrmtypesgen.config.json';
 export class ConfigError extends Error {}
 
 export type GenerationConfig = {
+  // A JSON Schema reference kept only so editors validate the file and so it
+  // round-trips through a load/save; it is not a generation setting.
+  $schema?: string;
   url?: string;
   tenant?: string;
   clientId?: string;
@@ -33,6 +36,10 @@ const allowedProperties = [
 ] as const;
 
 const allowedPropertySet = new Set<string>(allowedProperties);
+
+// Annotation keywords that may appear in the file but are not generation
+// settings. They are validated for type, carried through, and otherwise ignored.
+const metadataProperties = new Set<string>(['$schema']);
 
 const authModes = ['azure-cli', 'device-code', 'client-secret'] as const;
 
@@ -99,12 +106,15 @@ export function validateGenerationConfig(value: unknown, source: string): Genera
     if (isDisallowed(key)) throw new ConfigError(disallowedMessage(key, source));
   }
   for (const key of Object.keys(record)) {
+    if (metadataProperties.has(key)) continue;
     if (!allowedPropertySet.has(key)) {
       throw new ConfigError(`Unknown property "${key}" in ${source}. Allowed properties: ${allowedProperties.join(', ')}.`);
     }
   }
 
   const config: GenerationConfig = {};
+  const schemaReference = readString(record, '$schema', source);
+  if (schemaReference !== undefined) config.$schema = schemaReference;
   const url = readString(record, 'url', source);
   if (url !== undefined) config.url = url;
   const tenant = readString(record, 'tenant', source);

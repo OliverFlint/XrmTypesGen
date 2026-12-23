@@ -97,6 +97,13 @@ test('loadConfigText parses valid configuration text', () => {
   });
 });
 
+test('loadConfigText keeps a $schema reference for round-tripping', () => {
+  assert.deepEqual(
+    loadConfigText('{"$schema":"./xrmtypesgen.config.schema.json","solution":"Core"}', 'config.json'),
+    { $schema: './xrmtypesgen.config.schema.json', solution: 'Core' },
+  );
+});
+
 test('saveConfigText round-trips a config through parseGenerationConfig', () => {
   const config: GenerationConfig = {
     url: 'https://test.crm.dynamics.com',

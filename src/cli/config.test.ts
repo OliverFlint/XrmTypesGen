@@ -143,6 +143,7 @@ test('wrongly typed config properties are rejected', async context => {
     { entities: 'account' },
     { entities: [] },
     { entities: ['account', 7] },
+    { $schema: 1 },
   ];
   for (const value of invalid) {
     await writeConfig(root, value);
@@ -178,6 +179,17 @@ test('auth is restricted to the supported modes', async context => {
 
   await writeConfig(root, { auth: 'password' });
   await assert.rejects(resolveConfig(configPath, root), ConfigError);
+});
+
+test('a JSON Schema reference is accepted and preserved', async context => {
+  const root = await workspace(context);
+  const configPath = await writeConfig(root, {
+    $schema: './xrmtypesgen.config.schema.json',
+    solution: 'Core',
+  });
+  const resolved = await resolveConfig(configPath, root);
+  assert.ok(resolved);
+  assert.deepEqual(resolved.config, { $schema: './xrmtypesgen.config.schema.json', solution: 'Core' });
 });
 
 test('discoverConfig and resolveConfig locate or ignore config files', async context => {
