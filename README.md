@@ -194,6 +194,20 @@ Web API generation reads the full column metadata for the selected tables, inclu
 
 The interface covers supported scalar columns and uses Dataverse read, create, and update metadata. Retrieved properties are optional because the result depends on the request's projection. Lookup IDs are available on reads. Use the base API for relationship writes and expanded records.
 
+### Select columns with inferred results
+
+With `--web-api`, import the optional query helper to check column names and narrow results to the selected properties.
+
+```ts
+import { createQueryClient } from './types/Xrm/WebApiQuery';
+
+const query = createQueryClient(Xrm.WebApi);
+const contact = await query.retrieveRecord('contact', id, { select: ['firstname'] });
+const page = await query.retrieveMultipleRecords('contact', { select: ['lastname'] }, 25);
+```
+
+Here `contact.firstname` and `page.entities[0].lastname` retain their generated nullability and optionality. Reading `contact.lastname` is a compile error. The helper builds the OData string and delegates to the SDK. It requires a non-empty selection. Existing string queries on `Xrm.Ext.WebApi.Client` work unchanged.
+
 ## Recover interrupted generation
 
 If the CLI reports an interrupted transaction, confirm no generator process is still using the output directory. Keep a copy of the directory and inspect `.xrmtypesgen-transaction.json`. Each entry lists the old and intended SHA-256 hashes and the backup path for a file that existed before generation.

@@ -35,8 +35,25 @@ try {
   assert(!fs.existsSync(path.join(workspace, 'types')));
   cli('generate', '--snapshot-in', 'forms.json');
   assert(!fs.existsSync(path.join(workspace, 'types/Xrm/WebApi.d.ts')));
+  assert(!fs.existsSync(path.join(workspace, 'types/Xrm/WebApiQuery.ts')));
   cli('generate', '--snapshot-in', 'forms.json', '--web-api');
   cli('generate', '--snapshot-in', 'forms.json', '--web-api', '--check');
+  const ts = require('typescript');
+  const source = fs.readFileSync(path.join(workspace, 'types/Xrm/WebApiQuery.ts'), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const modulePath = path.join(workspace, 'query.cjs');
+  fs.writeFileSync(modulePath, compiled.outputText);
+  const query = require(modulePath).createQueryClient({
+    retrieveRecord: (...args) => args,
+    retrieveMultipleRecords: (...args) => args,
+  });
+  assert.deepEqual(query.retrieveRecord('contact', 'id', { select: ['firstname', 'lastname'] }),
+    ['contact', 'id', '?$select=firstname,lastname']);
+  assert.deepEqual(query.retrieveMultipleRecords('contact', { select: ['mobilephone'] }, 25),
+    ['contact', '?$select=mobilephone', 25]);
+
   const declarations = path.join(workspace, 'types/Xrm/Forms/contact/main/Contact.d.ts');
   const quickCreate = path.join(workspace, 'types/Xrm/Forms/contact/quickcreate/ContactQuickCreate.d.ts');
   assert(fs.existsSync(declarations));
@@ -109,6 +126,24 @@ api.retrieveRecord('account', 'id');
 // @ts-expect-error The data uses the column wire type.
 api.updateRecord('contact', 'id', { mobilephone: 123 });
 form.ui.tabs.get('SUMMARY_TAB').sections.get('CUSTOMER_DETAILS_TAB').controls.get('subgrid_Entitlement').refresh();
+import { createQueryClient } from './types/Xrm/WebApiQuery';
+const query = createQueryClient(Xrm.WebApi);
+query.retrieveRecord('contact', 'id', { select: ['firstname'] }).then(row => {
+  const name: string | null | undefined = row.firstname;
+  // @ts-expect-error Only selected columns are available.
+  row.lastname;
+});
+query.retrieveMultipleRecords('contact', { select: ['lastname'] }, 10).then(page => {
+  const name: string | null | undefined = page.entities[0].lastname;
+  // @ts-expect-error Collection results respect the projection too.
+  page.entities[0].firstname;
+});
+// @ts-expect-error Misspelled column.
+query.retrieveRecord('contact', 'id', { select: ['firstnme'] });
+// @ts-expect-error Empty selections are invalid.
+query.retrieveMultipleRecords('contact', { select: [] });
+// @ts-expect-error Unknown table.
+query.retrieveRecord('account', 'id', { select: ['firstname'] });
 `);
   execFileSync(process.execPath, [
     require.resolve('typescript/bin/tsc'), '--project', workspace,
