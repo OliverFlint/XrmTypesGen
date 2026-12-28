@@ -33,10 +33,10 @@ The snapshot also generates `types/Xrm/Choices.ts`, which exports `choices.conta
 
 ## Generate from a live Dataverse environment
 
-From your project directory with Node.js 22 or newer, install the v2 preview and its declaration dependency:
+From your project directory with Node.js 22 or newer, install the v2 CLI and its declaration dependency:
 
 ```sh
-npm install --save-dev xrmtypesgen@beta @types/xrm
+npm install --save-dev xrmtypesgen@latest @types/xrm
 ```
 
 If you're using this example from the XrmTypesGen checkout, run `npm ci` in `examples/contact` to install the locked dependencies.
