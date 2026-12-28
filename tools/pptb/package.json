@@ -1,6 +1,6 @@
 {
   "name": "@oliverflint/xrmtypesgen-pptb",
-  "version": "0.1.6",
+  "version": "1.0.0",
   "displayName": "Form TypeScript Generator",
   "description": "Generate TypeScript declarations for Dataverse model-driven app forms.",
   "main": "index.html",
@@ -18,7 +18,7 @@
     "readmeUrl": "https://raw.githubusercontent.com/OliverFlint/XrmTypesGen/main/tools/pptb/README.md"
   },
   "features": {
-    "connections": 1,
+    "connections": { "min": 0, "max": 1 },
     "minAPI": "1.2.7"
   },
   "keywords": [
@@ -39,8 +39,8 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@pptb/types": "1.2.8",
-    "@pptb/validate": "1.0.5",
+    "@pptb/types": "1.2.9",
+    "@pptb/validate": "1.0.8",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
     "typescript": "5.9.3"

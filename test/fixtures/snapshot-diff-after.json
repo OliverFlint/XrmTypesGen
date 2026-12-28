@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "source": {
+    "environment": "https://after.example.crm.dynamics.com",
+    "selection": { "kind": "entities", "names": ["new_coveragebefore", "new_coverageafter", "contact", "account"] }
+  },
+  "forms": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "table": "contact",
+      "kind": "main",
+      "name": "Contact",
+      "header": [
+        { "name": "header_firstname", "attribute": "firstname", "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d" },
+        { "name": "header_score", "attribute": "new_score", "classId": null }
+      ],
+      "tabs": [
+        {
+          "name": "summary",
+          "sections": [
+            {
+              "name": "identity",
+              "controls": [
+                { "name": "name_display", "attribute": "lastname", "classId": "4273edbd-ac1d-40d3-9fb2-095c621b552d" },
+                { "name": "modern_control", "attribute": "new_modern", "classId": null },
+                {
+                  "name": "account_preview",
+                  "attribute": null,
+                  "classId": "69af7dca-2e3b-4ee7-9201-0da731dd2413",
+                  "quickViewControls": [
+                    { "name": "preview_name", "attribute": "name", "classId": null },
+                    { "name": "preview_number", "attribute": "accountnumber", "classId": null }
+                  ]
+                }
+              ]
+            },
+            { "name": "new_section", "controls": [] },
+            { "name": null, "controls": [] }
+          ]
+        },
+        { "name": "current_tab", "sections": [] },
+        { "name": null, "sections": [] }
+      ]
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "table": "contact",
+      "kind": "quickcreate",
+      "name": "Contact Quick Create",
+      "tabs": []
+    }
+  ],
+  "tables": [
+    { "name": "account", "attributes": [{ "name": "accountnumber", "kind": "String" }, { "name": "name", "kind": "String" }, { "name": "telephone1", "kind": "String" }] },
+    {
+      "name": "contact",
+      "attributes": [
+        { "name": "firstname", "kind": "String" },
+        { "name": "lastname", "kind": "String" },
+        { "name": "new_modern", "kind": "String" },
+        { "name": "new_score", "kind": "Integer" },
+        { "name": "parentcustomerid", "kind": "Customer", "targets": ["contact", "lead"] },
+        {
+          "name": "statuscode",
+          "kind": "Status",
+          "options": [2, 3, 4],
+          "optionLabels": [{ "value": 2, "label": "Enabled" }, { "value": 4, "label": "Pending" }]
+        },
+        { "name": "new_apipermissions", "kind": "String", "webApi": { "read": false, "create": false, "update": true } }
+      ]
+    },
+    {
+      "name": "new_coverageafter",
+      "attributes": [{ "name": "new_name", "kind": "String", "webApi": { "read": true, "create": true, "update": true } }]
+    }
+  ]
+}

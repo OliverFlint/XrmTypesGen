@@ -2,16 +2,16 @@
 
 XrmTypesGen generates TypeScript declarations for Main and Quick Create forms in Dataverse model-driven apps. The declarations extend `@types/xrm` with typed access to attributes, controls, tabs, sections, and form headers. The generator also supports named Choice constants and optional Web API types based on complete table schemas.
 
-This repository now contains XrmTypesGen v2, with a shared generator for the CLI and the Power Platform ToolBox tool. The v2 CLI is available as an npm preview under `beta`. See the [changelog](CHANGELOG.md) for release notes.
+This repository now contains XrmTypesGen v2, with a shared generator for the CLI and the Power Platform ToolBox tool. The v2 CLI is available as a stable npm release. See the [changelog](CHANGELOG.md) for release notes.
 
 For the v1 source and usage instructions, see the [last v1 commit on `main`](https://github.com/OliverFlint/XrmTypesGen/tree/33c4e62872c63b1e096e2a11372c76addb472371).
 
-## Install the v2 preview
+## Install the v2 CLI
 
 From your project directory with Node.js 22 or newer:
 
 ```sh
-npm install --save-dev xrmtypesgen@beta @types/xrm
+npm install --save-dev xrmtypesgen@latest @types/xrm
 npx xrmtypesgen --version
 ```
 
@@ -32,6 +32,85 @@ Choose one live scope per command:
 
 For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and pass `--tenant` to XrmTypesGen if needed. The [Contact examples](examples/contact) show complete commands for Azure CLI, direct device-code, and CI client-secret authentication. Run `npx xrmtypesgen generate --help` for all options.
 
+## Configure with xrmtypesgen.config.json
+
+Put repeated options in an `xrmtypesgen.config.json` file instead of passing them on every command. The CLI discovers `xrmtypesgen.config.json` in the working directory automatically, and `--config <file>` loads a specific file instead. Add `"$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json"` so editors that understand JSON Schema validate the file and complete the property names. The [example configuration](examples/xrmtypesgen.config.json) uses synthetic placeholder values.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `url` | string | Dataverse environment URL (`--url`). |
+| `tenant` | string | Microsoft Entra tenant ID or verified domain (`--tenant`). |
+| `clientId` | string | Microsoft Entra application (client) ID (`--client-id`). |
+| `auth` | `"azure-cli"`, `"device-code"`, or `"client-secret"` | Authentication mode (`--auth`). |
+| `solution` | string | Select forms in a solution by unique name (`--solution`). |
+| `entities` | string[] | Select forms by table logical names (comma-separated on the command line with `--entities`). |
+| `all` | boolean | Select all supported forms (`--all`). |
+| `out` | string | Declarations directory (`--out`). Defaults to `types`. |
+| `snapshotIn` | string | Replay a local snapshot instead of contacting Dataverse (`--snapshot-in`). |
+| `snapshotOut` | string | Also save a live metadata snapshot to a new file (`--snapshot-out`). |
+| `check` | boolean | Exit with code `3` when existing output would change (`--check`). |
+| `webApi` | boolean | Generate opt-in typed `Xrm.WebApi` interfaces (`--web-api`). |
+
+Each property maps to the same command-line option. Precedence is command-line flags, then the configuration file, then the built-in defaults, including Boolean flags such as `--all`, `--check`, and `--web-api`. Existing commands that pass options directly keep working without a configuration file.
+
+A configuration file follows the same rules as the command line:
+
+- Set exactly one of `solution`, `entities`, or `all`.
+- `check` cannot be combined with `snapshotOut`.
+- `snapshotIn` cannot be combined with live options or `snapshotOut`.
+- Relative paths such as `out` and `snapshotIn` resolve from the directory that contains the configuration file, not the working directory.
+
+A configuration file holds connection and generation settings, never credentials. Do not store a client secret, password, or token in the file. For client-secret authentication, set `auth` and supply the secret through the `XRM_CLIENT_SECRET` environment variable. Device-code authentication still needs an interactive terminal, so it is not suitable for unattended runs.
+
+`--prune` stays an explicit command-line action and is not a configuration property, because deleting stale declarations is destructive and must be requested for a specific run.
+
+The [PPTB tool](tools/pptb) can load and save the same `xrmtypesgen.config.json`, applying the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`) through its assigned connection and preserving the other fields, so one configuration file can serve both the CLI and the tool.
+
+### LOCAL example
+
+Keep `xrmtypesgen.config.json` beside your TypeScript project and sign in with Azure CLI:
+
+```json
+{
+  "$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "tenant": "00000000-0000-0000-0000-000000000000",
+  "auth": "azure-cli",
+  "entities": ["contact", "account"],
+  "out": "types",
+  "webApi": true
+}
+```
+
+```sh
+az login --allow-no-subscriptions
+npx xrmtypesgen generate
+npx xrmtypesgen generate --check
+```
+
+Command-line flags override the file, so `npx xrmtypesgen generate --out src/types` writes to `src/types` for that run.
+
+### CI example
+
+For an automated run, keep the connection settings in the file and inject the client secret from your CI secret store. CI runs non-interactively: use `auth: "client-secret"` with `XRM_CLIENT_SECRET`, because device-code authentication needs an interactive terminal and Azure CLI sign-in needs an existing `az login`.
+
+```json
+{
+  "$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "tenant": "00000000-0000-0000-0000-000000000000",
+  "clientId": "11111111-1111-1111-1111-111111111111",
+  "auth": "client-secret",
+  "solution": "MySolution",
+  "out": "types",
+  "check": true
+}
+```
+
+```sh
+XRM_CLIENT_SECRET="$CONTOSO_CLIENT_SECRET" npx xrmtypesgen generate --check
+```
+
 ## Replay a snapshot offline
 
 Export a snapshot from the [PPTB tool](tools/pptb) or add `--snapshot-out forms.snapshot.json` to a live generation command. Replay it from a terminal without signing in to Dataverse.
@@ -42,6 +121,41 @@ npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types --check
 ```
 
 `--check` exits with code `3` if the output needs updating. Use a separate output folder for each environment and scope, and start with a fresh folder when migrating v1 declarations. The CLI tracks the files it owns in `.xrmtypesgen.json`.
+
+## Compare snapshots offline
+
+Compare two saved metadata snapshots to see changes that may affect TypeScript consumers. The command reads only the two files: it does not connect to Dataverse, generate declarations, or change the output folder or manifest.
+
+```sh
+npx xrmtypesgen snapshot diff before.json after.json
+npx xrmtypesgen snapshot diff before.json after.json --json --fail-on-breaking
+```
+
+The two snapshots may use different capture selectors. The diff compares the shared scope and reports a diagnostic when the selectors differ. A form or table that appears on only one side is potentially breaking or additive only when both captures could have included its table; otherwise it is informational, because the difference may only reflect the selection. The order of entity names and other captured collections does not matter. Comparing different environments is allowed with an informational diagnostic.
+
+The diff matches Main and Quick Create forms by GUID and compares their named tabs, sections, controls (including headers and captured Quick View children), and bound attributes. It also compares captured table columns, column types, numeric Choice values, localized Choice labels, lookup targets, business process fields, and Web API read, create, and update flags.
+
+- **Potentially breaking:** confirmed removals, column type changes, changed control bindings, narrower Choice or lookup sets, and Web API capabilities changing from `true` to `false`.
+- **Additive:** confirmed additions, such as a new column, Choice value, or lookup target, and Web API capabilities changing from `false` to `true`.
+- **Informational:** an omitted Quick View capture is not the same as an explicit empty child list. Version 1 snapshots do not record whether both captures included full table coverage, so a schema-only table appearing on one side or a table disappearing from capture does not establish a change to Dataverse table membership. A form or table whose table is outside the shared capture scope is likewise informational. Duplicate or unnamed layout entries may not be individually matchable; losing a unique typed lookup to a duplicate name is still potentially breaking.
+
+Choice labels reflect the locale of the user who captured the snapshot. A confirmed label change or removal is potentially breaking because it may affect the names exported by `Xrm/Choices.ts` without changing numeric values. A change can come from a different capture language rather than a Dataverse customization, so use the same capture language when comparing Choice constants. The report describes captured metadata, not runtime permissions or a guarantee that consuming code compiles. Use `generate --check` separately to check whether generated files need updating.
+
+The default output is a readable report. `--json` prints a versioned report with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Report format version, currently `1`. |
+| `changes` | Each change has a machine-readable `code`, an `impact` (`potentially-breaking`, `additive`, or `informational`), a `location` array of string or number segments, a human-readable `message`, and optional `before` and `after` JSON values. For example, `["tables", "contact", "attributes", "statuscode", "options", 1]` identifies Choice value `1`. Forms are located by GUID; `-1` under `tabs` or `sections` identifies an unnamed group, not an array index. |
+| `diagnostics` | Array of explanatory strings, such as a cross-environment notice or a capture-scope difference. |
+| `summary` | Counts of changes by impact: `potentiallyBreaking`, `additive`, and `informational`. Diagnostics are not counted as changes. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Comparison succeeded. Differences alone do not cause failure by default. |
+| `3` | `--fail-on-breaking` was set and the report contains at least one potentially breaking change. The report is still printed. |
+| `2` | Invalid command usage, such as a missing path or unknown option. |
+| `1` | Comparison failed, for example because a snapshot could not be read or parsed. |
 
 ## Use the generated types
 
@@ -64,13 +178,17 @@ Form header controls are available through the same named lookups as body contro
 
 ## Generate typed Web API interfaces
 
-Add `--web-api` to a CLI generation command, or select **Include typed Web API declarations** in PPTB. Then use the generated interface in your TypeScript code.
+Add `--web-api` to a CLI generation command, or select **Include typed Web API declarations** in PPTB. The generator writes `Xrm/WebApi.d.ts`, and you can use the generated interface in your TypeScript code.
 
 ```ts
 const api: Xrm.Ext.WebApi.Client = Xrm.WebApi;
 const contact = await api.retrieveRecord('contact', id, '?$select=firstname');
 await api.updateRecord('contact', id, { firstname: 'Ada' });
+const page = await api.retrieveMultipleRecords('contact', '?$select=firstname', 50);
+const firstName = page.entities[0]?.firstname;
 ```
+
+`retrieveMultipleRecords` types each row using the selected table and returns a page result with `entities` and an optional `nextLink` that is only present when more pages exist. To read the next page, pass the query part of `nextLink` back as `options` with the same page size, as the [Contact examples](examples/contact) show. `deleteRecord(table, id)` checks the table name and preserves the SDK return type. Dataverse enforces delete permissions at runtime.
 
 Web API generation reads the full column metadata for the selected tables, including tables without Main or Quick Create forms. With a solution scope it includes the solution's table components and tables of its selected forms. With `--all` it discovers tables directly from the environment. Replay uses the table schemas already stored in the snapshot, so recapture a form-scoped snapshot with `--web-api` to include tables it missed.
 

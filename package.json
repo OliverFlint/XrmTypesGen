@@ -1,6 +1,6 @@
 {
   "name": "xrmtypesgen",
-  "version": "2.0.0-beta.7",
+  "version": "2.0.0",
   "description": "Generate TypeScript declarations for Dataverse model-driven app forms",
   "keywords": [
     "TypeScript",
@@ -37,6 +37,7 @@
   "files": [
     "dist/cli/**/*.js",
     "dist/core/**/*.js",
+    "xrmtypesgen.config.schema.json",
     "!**/*.test.js"
   ]
 }

@@ -1,5 +1,23 @@
 # Changelog
 
+## CLI 2.0.0 and PPTB 1.0.0
+
+### Added
+
+- Add **Load configuration** and **Save configuration** to the PPTB tool to read and write the same `xrmtypesgen.config.json` as the CLI. Loading applies the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`) through the PPTB-assigned connection, and saving preserves the other fields from a loaded file, so one configuration can serve both the CLI and the tool. Unrecognised fields are rejected by the same shared validation, an `all` scope cannot be applied in the UI, and credentials, client secrets, and `prune` remain out of the file.
+- Add version-controlled `xrmtypesgen.config.json` configuration. The CLI discovers it in the working directory or loads a file named by `--config`, covering the connection, scope, output and generation options, with an `xrmtypesgen.config.schema.json` JSON Schema for editor validation. Command-line flags override the file, which overrides the built-in defaults; relative paths resolve from the config file; credentials and client secrets are never stored (use `XRM_CLIENT_SECRET`); and `--prune` stays an explicit command-line action.
+- Add `xrmtypesgen snapshot diff <before.json> <after.json>` to compare two metadata snapshots offline and classify form, layout, control, column, Choice value and label, lookup target, business process field and Web API changes as potentially breaking, additive or informational. Use `--json` for a versioned report and `--fail-on-breaking` to exit `3`. The command reads only the two files and does not contact Dataverse or change output. When the two captures use different selectors it compares the shared scope and reports the difference as a diagnostic.
+- Add a **Compare snapshots** tab to the PPTB tool that compares two saved snapshots or the current preview using the same comparison, with diagnostics for different environments or capture scopes. The workspace now separates **Generated files** and **Compare snapshots**, and comparing two saved files needs no connection.
+- Type `retrieveMultipleRecords` and `deleteRecord` in the optional Web API declarations. The captured table types each row, and paging and the delete return type follow the SDK, so callers no longer need the untyped base API.
+
+### Changed
+
+- Replace the SDK `Xrm.RetrieveMultipleResult` return type with a generated `RetrieveMultipleResult<Row>` whose `nextLink` is optional, so consumers must narrow it before following a continuation. The CLI and PPTB tool share the Web API generator, so recapture snapshots to use the new paging type.
+
+### Fixed
+
+- Update the PPTB tool's development dependencies (`@pptb/validate` to 1.0.8 and `@pptb/types` to 1.2.9) so the transitive `tar` package moves from 7.5.24 to 8.1.12, resolving 18 Dependabot alerts. The published tool is unchanged, but installing the PPTB dev dependencies now requires Node.js 22 or newer.
+
 ## CLI 2.0.0-beta.7 and PPTB 0.1.6
 
 ### Fixed

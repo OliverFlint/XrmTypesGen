@@ -5,10 +5,24 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot } from '../core';
 import type { Selection, Snapshot, Source } from '../core';
+import { ConfigError, mergeOptions, resolveConfig } from './config';
 import { environmentOrigin, loadDataverse } from './dataverse';
 import { applyOutput } from './output';
+import { runSnapshotDiff, snapshotDiffHelp } from './snapshot-diff';
 
-const help = `Usage: xrmtypesgen generate [options]
+const rootHelp = `Usage: xrmtypesgen <command> [options]
+
+Commands
+  generate [options]                        Generate Dataverse TypeScript declarations
+  snapshot diff <before.json> <after.json>  Compare two local metadata snapshots
+
+Run xrmtypesgen generate --help or xrmtypesgen snapshot diff --help for details.
+
+  -h, --help       Show help
+  -V, --version    Show version
+`;
+
+const generateHelp = `Usage: xrmtypesgen generate [options]
 
 Generate TypeScript declarations for Dataverse Main and Quick Create forms.
 
@@ -34,6 +48,11 @@ Output
   --prune                 Delete stale declarations owned by this selection
   -h, --help              Show help
   -V, --version           Show version
+
+Configuration
+  --config <file>         Read options from a JSON config file
+                          xrmtypesgen.config.json in the working directory is
+                          discovered automatically; CLI options override the config.
 `;
 
 const optionDefinitions = {
@@ -50,6 +69,7 @@ const optionDefinitions = {
   check: { type: 'boolean' },
   'web-api': { type: 'boolean' },
   prune: { type: 'boolean' },
+  config: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const;
 
@@ -155,7 +175,7 @@ async function checkSnapshotDestination(path: string): Promise<void> {
 
 async function run(args: string[], signal: AbortSignal): Promise<number> {
   if (!args.length || (args.length === 1 && ['--help', '-h'].includes(args[0]))) {
-    process.stdout.write(help);
+    process.stdout.write(rootHelp);
     return 0;
   }
   if (args.length === 1 && ['--version', '-V'].includes(args[0])) {
@@ -163,41 +183,59 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
     process.stdout.write(`${packageInfo.version}\n`);
     return 0;
   }
-  if (args[0] !== 'generate') throw new UsageError('Expected xrmtypesgen generate. Run xrmtypesgen --help for usage.');
+  if (args[0] === 'snapshot') {
+    if (args.length === 2 && ['--help', '-h'].includes(args[1])) {
+      process.stdout.write(snapshotDiffHelp);
+      return 0;
+    }
+    if (args[1] === 'diff') return runSnapshotDiff(args.slice(2), signal);
+    throw new UsageError('Expected xrmtypesgen snapshot diff. Run xrmtypesgen snapshot diff --help for usage.');
+  }
+  if (args[0] !== 'generate') throw new UsageError('Expected generate or snapshot diff. Run xrmtypesgen --help for usage.');
   const values = parseOptions(args.slice(1));
   if (values.help) {
-    process.stdout.write(help);
+    process.stdout.write(generateHelp);
     return 0;
   }
-  if (values.check && (values.prune || values['snapshot-out'] !== undefined)) {
+  let effective: ReturnType<typeof parseOptions> = values;
+  try {
+    const resolvedConfig = await resolveConfig(values.config, process.cwd());
+    if (resolvedConfig) {
+      effective = mergeOptions(values, resolvedConfig.config, resolvedConfig.baseDir) as ReturnType<typeof parseOptions>;
+    }
+  } catch (error) {
+    if (error instanceof ConfigError) throw new UsageError(error.message);
+    throw error;
+  }
+  if (effective.check && (effective.prune || effective['snapshot-out'] !== undefined)) {
     throw new UsageError('--check cannot be combined with --prune or --snapshot-out.');
   }
-  const snapshotOut = values['snapshot-out'] === undefined
+  const snapshotOut = effective['snapshot-out'] === undefined
     ? undefined
-    : resolve(required(values['snapshot-out'], '--snapshot-out'));
-  const output = values.out === undefined ? 'types' : required(values.out, '--out');
+    : resolve(required(effective['snapshot-out'], '--snapshot-out'));
+  const output = effective.out === undefined ? 'types' : required(effective.out, '--out');
   const report = (message: string) => process.stderr.write(`${message}\n`);
   let snapshot: Snapshot;
-  if (values['snapshot-in'] !== undefined) {
-    const liveOptions = [values.url, values.tenant, values['client-id'], values.auth, values.solution, values.entities, values.all];
+  if (effective['snapshot-in'] !== undefined) {
+    const liveOptions = [effective.url, effective.tenant, effective['client-id'], effective.auth, effective.solution, effective.entities, effective.all];
     if (liveOptions.some(value => value !== undefined) || snapshotOut) {
       throw new UsageError('--snapshot-in cannot be combined with live options or --snapshot-out.');
     }
-    snapshot = parseSnapshot(await readFile(required(values['snapshot-in'], '--snapshot-in'), 'utf8'));
+    snapshot = parseSnapshot(await readFile(required(effective['snapshot-in'], '--snapshot-in'), 'utf8'));
   } else {
-    const { source, credentials } = liveConfig(values);
+    const { source, credentials } = liveConfig(effective);
     if (snapshotOut) await checkSnapshotDestination(snapshotOut);
-    const { forms, attributes, quickViews, stages } = await loadDataverse(source, credentials, signal, report, values['web-api']);
+    const { forms, attributes, quickViews, stages } = await loadDataverse(source, credentials, signal, report, effective['web-api']);
     snapshot = normalizeMetadata(source, forms, attributes, quickViews, stages);
   }
 
-  const plan = planDeclarations(snapshot, { webApi: values['web-api'] });
-  if (!snapshot.forms.length && !values['web-api']) {
+  const plan = planDeclarations(snapshot, { webApi: effective['web-api'] });
+  if (!snapshot.forms.length && !effective['web-api']) {
     throw new UsageError('This snapshot contains table schemas only. Use --web-api to generate types.');
   }
   for (const diagnostic of plan.diagnostics) report(diagnostic);
   signal.throwIfAborted();
-  const result = await applyOutput(output, plan.files, snapshot.source, { check: !!values.check, prune: !!values.prune });
+  const result = await applyOutput(output, plan.files, snapshot.source, { check: !!effective.check, prune: !!effective.prune });
   signal.throwIfAborted();
   if (snapshotOut) {
     try {
@@ -208,7 +246,7 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
     }
   }
 
-  if (values.check && result.drift.length) {
+  if (effective.check && result.drift.length) {
     for (const message of result.drift) report(message);
     return 3;
   }
