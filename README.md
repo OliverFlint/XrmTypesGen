@@ -2,16 +2,16 @@
 
 XrmTypesGen generates TypeScript declarations for Main and Quick Create forms in Dataverse model-driven apps. The declarations extend `@types/xrm` with typed access to attributes, controls, tabs, sections, and form headers. The generator also supports named Choice constants and optional Web API types based on complete table schemas.
 
-This repository now contains XrmTypesGen v2, with a shared generator for the CLI and the Power Platform ToolBox tool. The v2 CLI is available as an npm preview under `beta`. See the [changelog](CHANGELOG.md) for release notes.
+This repository now contains XrmTypesGen v2, with a shared generator for the CLI and the Power Platform ToolBox tool. The v2 CLI is available as a stable npm release. See the [changelog](CHANGELOG.md) for release notes.
 
 For the v1 source and usage instructions, see the [last v1 commit on `main`](https://github.com/OliverFlint/XrmTypesGen/tree/33c4e62872c63b1e096e2a11372c76addb472371).
 
-## Install the v2 preview
+## Install the v2 CLI
 
 From your project directory with Node.js 22 or newer:
 
 ```sh
-npm install --save-dev xrmtypesgen@beta @types/xrm
+npm install --save-dev xrmtypesgen@latest @types/xrm
 npx xrmtypesgen --version
 ```
 
