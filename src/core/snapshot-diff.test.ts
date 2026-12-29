@@ -276,3 +276,99 @@ test('treats a newly covered table and form as informational when only the selec
   assert.equal(tableScope.impact, 'informational');
   assert(!report.changes.some(change => change.code === 'table-added'));
 });
+
+test('treats one-sided forms and form-derived tables as informational when the form filters differ', () => {
+  const narrowed = scopedSnapshot({ types: ['main'] });
+  const widened = scopedSnapshot({ types: ['main'], states: ['active', 'inactive'] });
+  widened.forms.push({ id: addedForm, table: 'account', kind: 'main', name: 'Account Main', tabs: [] });
+  widened.tables.push({ name: 'account', attributes: [] });
+
+  const report = diffSnapshots(narrowed, widened);
+  assert(report.diagnostics.some(message => /different form filters/i.test(message)));
+  const added = report.changes.find(change => change.location[1] === addedForm);
+  assert.ok(added, 'the one-sided form must be reported');
+  assert.equal(added.code, 'form-filter-unconfirmed');
+  assert.equal(added.impact, 'informational');
+  assert(!report.changes.some(change => change.code === 'form-added'));
+  assert(!report.changes.some(change => change.code === 'table-added'));
+  const table = report.changes.find(change => change.location[1] === 'account');
+  assert.ok(table, 'the form-derived table must be reported');
+  assert.equal(table.code, 'table-capture-unconfirmed');
+  assert.equal(table.impact, 'informational');
+  assert.equal(report.summary.potentiallyBreaking, 0);
+  assert.equal(report.summary.additive, 0);
+});
+
+test('confirms one-sided forms for a type-only filter but not for a name or state filter', () => {
+  const withoutQuickCreate = structuredClone(before);
+  withoutQuickCreate.forms = withoutQuickCreate.forms.filter(form => form.id !== quickCreate);
+  const formLocation = ['forms', quickCreate] as const;
+  function classify(filter: Snapshot['source']['formFilter']): Change | undefined {
+    const left = structuredClone(before);
+    const right = structuredClone(withoutQuickCreate);
+    left.source.formFilter = filter;
+    right.source.formFilter = filter;
+    return diffSnapshots(left, right).changes.find(change => under(change, ...formLocation));
+  }
+
+  for (const filter of [
+    { names: ['Contact'] },
+    { states: ['active'] },
+  ] as Snapshot['source']['formFilter'][]) {
+    const change = classify(filter);
+    assert.ok(change, 'the one-sided form must be reported');
+    assert.equal(change.code, 'form-filter-unconfirmed');
+    assert.equal(change.impact, 'informational');
+  }
+
+  const confirmed = classify({ types: ['main', 'quickcreate'] });
+  assert.ok(confirmed, 'the one-sided form must be reported');
+  assert.equal(confirmed.code, 'form-removed');
+  assert.equal(confirmed.impact, 'potentially-breaking');
+});
+
+test('classifies process-field loss as informational when only one snapshot captures Main forms', () => {
+  const left = processSnapshot('main');
+  const right = processSnapshot('quickcreate');
+  right.tables[0].processFields = ['new_step_one'];
+  const { changes } = diffSnapshots(left, right);
+  const removed = changes.find(change => change.code === 'process-field-removed');
+  assert.ok(removed, 'the lost process field must be reported');
+  assert.equal(removed.impact, 'informational');
+  assert(!changes.some(change => change.code === 'process-field-removed' && change.impact === 'potentially-breaking'));
+});
+
+test('classifies process-field loss as potentially breaking when both snapshots capture Main forms', () => {
+  const left = processSnapshot('main');
+  const right = processSnapshot('main');
+  right.tables[0].processFields = ['new_step_one'];
+  const { changes } = diffSnapshots(left, right);
+  hasImpact(changes, 'potentially-breaking', 'tables', 'contact', 'processFields', 'new_step_two');
+});
+
+const quickCreate = '22222222-2222-4222-8222-222222222222';
+
+/** A snapshot in a shared selection with only the contact Main form, for filter-classification cases. */
+function scopedSnapshot(formFilter?: Snapshot['source']['formFilter']): Snapshot {
+  return {
+    version: 1,
+    source: {
+      environment: 'https://filter.example.crm.dynamics.com',
+      selection: { kind: 'entities', names: ['account', 'contact'] },
+      ...(formFilter ? { formFilter } : {}),
+    },
+    forms: [{ id: main, table: 'contact', kind: 'main', name: 'Contact', tabs: [] }],
+    tables: [{ name: 'contact', attributes: [] }],
+  };
+}
+
+/** A snapshot whose single contact form can be Main or Quick Create, to drive process-field capture. */
+function processSnapshot(kind: 'main' | 'quickcreate'): Snapshot {
+  return {
+    version: 1,
+    source: { environment: 'https://filter.example.crm.dynamics.com', selection: { kind: 'entities', names: ['contact'] } },
+    forms: [{ id: main, table: 'contact', kind, name: 'Contact', tabs: [] }],
+    tables: [{ name: 'contact', attributes: [], processFields: ['new_step_one', 'new_step_two'] }],
+  };
+}
+
