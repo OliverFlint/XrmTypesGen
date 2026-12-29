@@ -8,3 +8,8 @@ export { describeError, escapeDisplayText, formatLocation } from './report';
 export type { ReportLocation } from './report';
 export { configFileName, ConfigError, parseGenerationConfig, serializeGenerationConfig, validateGenerationConfig } from './config';
 export type { GenerationConfig } from './config';
+export {
+  describeFormFilter, formFilterMatches, formFiltersEqual, formKindValues, formKinds,
+  formNameMatcher, formStateValues, formStates, globToRegExp, isFormFilterEmpty, normalizeFormFilter,
+} from './form-filter';
+export type { FormFilter, FormKind, FormState } from './form-filter';

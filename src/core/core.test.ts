@@ -4,6 +4,14 @@ import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import { normalizeMetadata, parseSnapshot, planDeclarations, referencedQuickViewIds, serializeSnapshot } from './index';
+import {
+  describeFormFilter, formFilterMatches, formFiltersEqual, formNameMatcher, globToRegExp,
+  isFormFilterEmpty, normalizeFormFilter,
+} from './index';
+import type { FormFilter } from './index';
+
+// Accepts deliberately loose (case-variant or unknown) values to exercise normalization.
+const loose = (value: unknown) => value as FormFilter;
 
 const fixture = readFileSync(path.resolve('test/fixtures/forms.snapshot.json'), 'utf8');
 
@@ -321,4 +329,103 @@ test('rejects unsupported, empty, and inconsistent snapshots', () => {
   assert.throws(() => parseSnapshot(JSON.stringify({ ...snapshot, version: 99 })), /Unsupported snapshot version/);
   assert.throws(() => parseSnapshot(JSON.stringify({ ...snapshot, forms: [] })), /no supported forms/);
   assert.throws(() => parseSnapshot(JSON.stringify({ ...snapshot, tables: [] })), /tables must match/);
+});
+
+test('normalizes, compares, and describes form filters deterministically', () => {
+  assert.equal(isFormFilterEmpty(undefined), true);
+  assert.equal(isFormFilterEmpty({}), true);
+  assert.equal(isFormFilterEmpty({ types: [], names: ['  '] }), true);
+  assert.equal(isFormFilterEmpty({ types: ['main'] }), false);
+  assert.equal(isFormFilterEmpty({ names: ['Sales*'] }), false);
+
+  assert.equal(normalizeFormFilter(undefined), undefined);
+  assert.equal(normalizeFormFilter({}), undefined);
+  assert.equal(normalizeFormFilter({ types: [], states: [], names: [] }), undefined);
+  assert.deepEqual(normalizeFormFilter(loose({ types: ['QUICKCREATE', 'main', 'main'] })), { types: ['main', 'quickcreate'] });
+  assert.deepEqual(normalizeFormFilter(loose({ states: ['Active', 'INACTIVE'] })), { states: ['active', 'inactive'] });
+  assert.deepEqual(normalizeFormFilter({ names: ['Sales*', 'sales*', 'Account'] }), { names: ['Account', 'Sales*'] });
+  // Unknown enum values are dropped, leaving an empty filter.
+  assert.equal(normalizeFormFilter(loose({ types: ['bogus'] })), undefined);
+
+  assert.equal(formFiltersEqual(undefined, {}), true);
+  assert.equal(formFiltersEqual({ types: ['main'] }, loose({ types: ['MAIN'] })), true);
+  assert.equal(formFiltersEqual({ names: ['Sales*'] }, { names: ['sales*'] }), true);
+  assert.equal(formFiltersEqual({ types: ['main'] }, { types: ['quickcreate'] }), false);
+  assert.equal(formFiltersEqual(undefined, { states: ['active'] }), false);
+
+  assert.equal(describeFormFilter(undefined), 'all forms');
+  assert.equal(
+    describeFormFilter({ types: ['quickcreate', 'main'], states: ['active'], names: ['Sales*'] }),
+    'types main|quickcreate; states active; names "Sales*"',
+  );
+});
+
+test('matches whole-name globs case-insensitively and supports escaping', () => {
+  assert.equal(formNameMatcher(undefined)('anything'), true);
+  assert.equal(formNameMatcher([])('anything'), true);
+
+  const sales = formNameMatcher(['Sales*']);
+  assert.equal(sales('Sales Order'), true);
+  assert.equal(sales('sales order'), true);
+  assert.equal(sales('ReSales'), false);
+  assert.equal(sales('Sales'), true);
+
+  assert.equal(formNameMatcher(['?ales'])('Sales'), true);
+  assert.equal(formNameMatcher(['Sales'])('Sales'), true);
+  assert.equal(formNameMatcher(['Sales'])('Sales Order'), false);
+  assert.equal(formNameMatcher(['Sales*', 'Support'])('Support'), true);
+
+  // A backslash escapes the next character, so '*' becomes a literal.
+  const literalStar = formNameMatcher(['Sales\\*']);
+  assert.equal(literalStar('Sales*'), true);
+  assert.equal(literalStar('SalesX'), false);
+
+  // Regex metacharacters in a pattern are matched literally.
+  assert.equal(globToRegExp('a.b').test('a.b'), true);
+  assert.equal(globToRegExp('a.b').test('aXb'), false);
+
+  assert.equal(formFilterMatches(undefined, { kind: 'main', state: 1, name: 'Any' }), true);
+  assert.equal(formFilterMatches({}, { kind: 'main', state: 1, name: 'Any' }), true);
+  assert.equal(formFilterMatches({ types: ['main'] }, { kind: 'main', state: 1, name: 'Any' }), true);
+  assert.equal(formFilterMatches({ types: ['main'] }, { kind: 'quickcreate', state: 1, name: 'Any' }), false);
+  assert.equal(formFilterMatches({ types: ['main', 'quickcreate'] }, { kind: 'quickcreate', state: 0, name: 'Any' }), true);
+  assert.equal(formFilterMatches({ states: ['active'] }, { kind: 'main', state: 1, name: 'Any' }), true);
+  assert.equal(formFilterMatches({ states: ['active'] }, { kind: 'main', state: 0, name: 'Any' }), false);
+  assert.equal(formFilterMatches({ states: ['active'] }, { kind: 'main', state: 7, name: 'Any' }), false);
+  assert.equal(formFilterMatches({ names: ['Sales*'] }, { kind: 'quickcreate', state: 1, name: 'Sales Order' }), true);
+  assert.equal(formFilterMatches({ types: ['main'], names: ['Sales*'] }, { kind: 'main', state: 1, name: 'Support' }), false);
+});
+
+test('snapshots round-trip an optional form filter and omit it when empty', () => {
+  const base = parseSnapshot(fixture);
+  assert.equal('formFilter' in base.source, false);
+
+  // Unfiltered snapshots serialize exactly as before: no formFilter key at all.
+  const serializedBase = serializeSnapshot(base);
+  assert(!serializedBase.includes('formFilter'));
+  assert.deepEqual(parseSnapshot(serializedBase), base);
+
+  const filtered = parseSnapshot(JSON.stringify({
+    ...base,
+    source: { ...base.source, formFilter: { types: ['MAIN'], states: ['ACTIVE'], names: ['Sales*', 'sales*'] } },
+  }));
+  assert.deepEqual(filtered.source.formFilter, { types: ['main'], states: ['active'], names: ['Sales*'] });
+  assert.deepEqual(parseSnapshot(serializeSnapshot(filtered)), filtered);
+  assert(serializeSnapshot(filtered).includes('"formFilter"'));
+
+  const empty = parseSnapshot(JSON.stringify({ ...base, source: { ...base.source, formFilter: {} } }));
+  assert.equal('formFilter' in empty.source, false);
+
+  assert.throws(
+    () => parseSnapshot(JSON.stringify({ ...base, source: { ...base.source, formFilter: { types: ['bogus'] } } })),
+    /source\.formFilter\.types\[0\]/,
+  );
+  assert.throws(
+    () => parseSnapshot(JSON.stringify({ ...base, source: { ...base.source, formFilter: { names: [''] } } })),
+    /source\.formFilter\.names\[0\]/,
+  );
+  assert.throws(
+    () => parseSnapshot(JSON.stringify({ ...base, source: { ...base.source, formFilter: { unexpected: [] } } })),
+    /source\.formFilter/,
+  );
 });

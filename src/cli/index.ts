@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot } from '../core';
-import type { Selection, Snapshot, Source } from '../core';
+import { normalizeFormFilter, normalizeMetadata, parseSnapshot, planDeclarations, serializeSnapshot } from '../core';
+import type { FormFilter, FormKind, FormState, Selection, Snapshot, Source } from '../core';
 import { ConfigError, mergeOptions, resolveConfig } from './config';
 import { environmentOrigin, loadDataverse } from './dataverse';
 import { applyOutput } from './output';
@@ -37,6 +37,15 @@ Live source
   --entities <names>      Select forms by comma-separated table logical names
   --all                   Explicitly select all supported forms
 
+Form filters
+  --form-type <kind>      main, quickcreate, or all (repeatable; comma-separated)
+  --form-state <state>    active, inactive, or all (repeatable; comma-separated)
+  --form-name <glob>      Case-insensitive whole-name glob (repeatable);
+                          * any sequence, ? one character, backslash escapes
+  Filter kinds are ANDed and repeatable values are ORed. Use --form-type all,
+  --form-state all, or --form-name '*' to clear that filter. Quote globs so the
+  shell does not expand them.
+
 Offline source
   --snapshot-in <file>    Replay a snapshot without contacting Dataverse
 
@@ -53,6 +62,12 @@ Configuration
   --config <file>         Read options from a JSON config file
                           xrmtypesgen.config.json in the working directory is
                           discovered automatically; CLI options override the config.
+
+Examples
+  xrmtypesgen generate --entities contact --form-type main
+  xrmtypesgen generate --all --form-state active --form-name 'Sales*'
+  xrmtypesgen generate --solution Core --form-type main,quickcreate --form-name 'Account*'
+  xrmtypesgen generate --all --form-type all --form-name '*'
 `;
 
 const optionDefinitions = {
@@ -69,6 +84,9 @@ const optionDefinitions = {
   check: { type: 'boolean' },
   'web-api': { type: 'boolean' },
   prune: { type: 'boolean' },
+  'form-type': { type: 'string', multiple: true },
+  'form-state': { type: 'string', multiple: true },
+  'form-name': { type: 'string', multiple: true },
   config: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const;
@@ -108,6 +126,40 @@ function selected(values: ReturnType<typeof parseOptions>): Selection {
   return { kind: 'all' };
 }
 
+type GenerateValues = ReturnType<typeof parseOptions>;
+
+// Flatten repeatable, comma-separated CLI values into trimmed, nonempty entries.
+function filterEntries(value: string | boolean | string[] | undefined): string[] {
+  if (value === undefined) return [];
+  const entries = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+  return entries.flatMap(entry => entry.split(',')).map(entry => entry.trim()).filter(entry => entry !== '');
+}
+
+function formFilterFrom(values: GenerateValues): FormFilter | undefined {
+  const types = filterEntries(values['form-type']);
+  const states = filterEntries(values['form-state']);
+  const names = filterEntries(values['form-name']);
+  for (const type of types) {
+    if (!['main', 'quickcreate', 'all'].includes(type.toLowerCase())) {
+      throw new UsageError('--form-type accepts main, quickcreate or all.');
+    }
+  }
+  for (const state of states) {
+    if (!['active', 'inactive', 'all'].includes(state.toLowerCase())) {
+      throw new UsageError('--form-state accepts active, inactive or all.');
+    }
+  }
+  // The "all" kind/state value and the "*" name glob clear that filter.
+  const clearTypes = types.length === 0 || types.some(type => type.toLowerCase() === 'all');
+  const clearStates = states.length === 0 || states.some(state => state.toLowerCase() === 'all');
+  const clearNames = names.length === 0 || names.some(name => name === '*');
+  return normalizeFormFilter({
+    types: clearTypes ? undefined : types as FormKind[],
+    states: clearStates ? undefined : states as FormState[],
+    names: clearNames ? undefined : names,
+  });
+}
+
 const guidPattern = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu;
 const domainPattern = /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/iu;
 
@@ -119,7 +171,8 @@ function liveConfig(values: ReturnType<typeof parseOptions>) {
     if (error instanceof UsageError) throw error;
     throw new UsageError('Provide a valid HTTPS Dataverse environment URL without credentials, port, path, query or fragment.');
   }
-  const source: Source = { environment, selection: selected(values) };
+  const formFilter = formFilterFrom(values);
+  const source: Source = { environment, selection: selected(values), ...(formFilter ? { formFilter } : {}) };
   const mode = values.auth ?? 'device-code';
   const tenant = values.tenant === undefined ? undefined : required(values.tenant, '--tenant');
   if (tenant && !guidPattern.test(tenant) && !domainPattern.test(tenant)) {
@@ -217,7 +270,7 @@ async function run(args: string[], signal: AbortSignal): Promise<number> {
   const report = (message: string) => process.stderr.write(`${message}\n`);
   let snapshot: Snapshot;
   if (effective['snapshot-in'] !== undefined) {
-    const liveOptions = [effective.url, effective.tenant, effective['client-id'], effective.auth, effective.solution, effective.entities, effective.all];
+    const liveOptions = [effective.url, effective.tenant, effective['client-id'], effective.auth, effective.solution, effective.entities, effective.all, effective['form-type'], effective['form-state'], effective['form-name']];
     if (liveOptions.some(value => value !== undefined) || snapshotOut) {
       throw new UsageError('--snapshot-in cannot be combined with live options or --snapshot-out.');
     }

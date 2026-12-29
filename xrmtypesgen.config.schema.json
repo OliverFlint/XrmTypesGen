@@ -73,6 +73,34 @@
     "webApi": {
       "type": "boolean",
       "description": "Generate opt-in typed Xrm.WebApi interfaces. Equivalent to the --web-api option."
+    },
+    "formTypes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "main",
+          "quickcreate"
+        ]
+      },
+      "description": "Keep only these form kinds. Equivalent to the repeatable --form-type option. Values are ORed; an empty list applies no kind filter."
+    },
+    "formStates": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "active",
+          "inactive"
+        ]
+      },
+      "description": "Keep only forms in these activation states. Equivalent to the repeatable --form-state option. Values are ORed; an empty list applies no state filter."
+    },
+    "formNames": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Keep only forms whose name matches one of these case-insensitive whole-name globs ('*' any sequence, '?' one character, backslash escapes). Equivalent to the repeatable --form-name option. Patterns are ORed; an empty list applies no name filter."
     }
   }
 }

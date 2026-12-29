@@ -215,3 +215,62 @@ test('discoverConfig and resolveConfig locate or ignore config files', async con
 
   await assert.rejects(resolveConfig(join(root, 'missing.json'), root), ConfigError);
 });
+
+test('form filter config values are validated and normalized', async context => {
+  const root = await workspace(context);
+  const configPath = join(root, configFileName);
+  await writeConfig(root, {
+    formTypes: ['QUICKCREATE', 'main', 'main'],
+    formStates: ['ACTIVE'],
+    formNames: ['Sales*', 'sales*', 'Account'],
+  });
+  const resolved = await resolveConfig(configPath, root);
+  assert.ok(resolved);
+  assert.deepEqual(resolved.config.formTypes, ['main', 'quickcreate']);
+  assert.deepEqual(resolved.config.formStates, ['active']);
+  assert.deepEqual(resolved.config.formNames, ['Account', 'Sales*']);
+
+  // Empty arrays normalize away so they never reach a snapshot.
+  await writeConfig(root, { formTypes: [], formStates: [], formNames: [] });
+  const emptyFilters = await resolveConfig(configPath, root);
+  assert.ok(emptyFilters);
+  assert.equal(emptyFilters.config.formTypes, undefined);
+  assert.equal(emptyFilters.config.formStates, undefined);
+  assert.equal(emptyFilters.config.formNames, undefined);
+
+  for (const value of [
+    { formTypes: ['bogus'] },
+    { formStates: ['paused'] },
+    { formNames: [''] },
+    { formNames: 'Sales*' },
+    { formTypes: 'main' },
+    { formStates: [7] },
+  ]) {
+    await writeConfig(root, value);
+    await assert.rejects(resolveConfig(configPath, root), ConfigError, `expected ${JSON.stringify(value)} to be rejected`);
+  }
+});
+
+test('an explicit CLI form filter replaces only the matching config filter', () => {
+  const baseDir = resolve('project');
+  const config: GenerationConfig = {
+    formTypes: ['main'],
+    formStates: ['active'],
+    formNames: ['Sales*'],
+  };
+
+  const fromConfig = mergeOptions({}, config, baseDir);
+  assert.deepEqual(fromConfig['form-type'], ['main']);
+  assert.deepEqual(fromConfig['form-state'], ['active']);
+  assert.deepEqual(fromConfig['form-name'], ['Sales*']);
+
+  const cliWins = mergeOptions({ 'form-type': ['quickcreate'] }, config, baseDir);
+  assert.deepEqual(cliWins['form-type'], ['quickcreate']);
+  assert.deepEqual(cliWins['form-state'], ['active']);
+  assert.deepEqual(cliWins['form-name'], ['Sales*']);
+
+  // The unrestricted '*' override still replaces (and later clears) the config names.
+  const clear = mergeOptions({ 'form-name': ['*'] }, config, baseDir);
+  assert.deepEqual(clear['form-name'], ['*']);
+  assert.deepEqual(clear['form-type'], ['main']);
+});
