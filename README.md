@@ -1,6 +1,6 @@
 # XrmTypesGen v2
 
-XrmTypesGen generates TypeScript declarations for Main and Quick Create forms in Dataverse model-driven apps. The declarations extend `@types/xrm` with typed access to attributes, controls, tabs, sections, and form headers. The generator also supports named Choice constants and optional Web API types based on complete table schemas.
+XrmTypesGen generates TypeScript declarations for Main and Quick Create forms in Dataverse model-driven apps. The declarations extend `@types/xrm` with typed access to attributes, controls, tabs, sections, and form headers, and export opt-in name types for compile-time validation. The generator also supports named Choice constants and optional Web API types based on complete table schemas.
 
 This repository now contains XrmTypesGen v2, with a shared generator for the CLI and the Power Platform ToolBox tool. The v2 CLI is available as a stable npm release. See the [changelog](CHANGELOG.md) for release notes.
 
@@ -175,6 +175,32 @@ For Choice and Choices columns, the generated attribute types accept only the nu
 When the snapshot includes localized option labels, the generator also writes an importable TypeScript module at `Xrm/Choices.ts`. For example, `choices.contact.preferredcontactmethodcode.Email` is the numeric Dataverse option value. The module uses the labels captured for the connected user and adds suffixes where generated names collide.
 
 Form header controls are available through the same named lookups as body controls. Main forms also expose nullable `header_process_…` lookups for columns found in captured business process stages.
+
+### Check lookup names at compile time
+
+Each generated form namespace exports the names it captured, so a typo can fail to compile without losing the SDK fallback:
+
+- `AttributeName`, `ControlName`, and `TabName` are unions of the names that have a form-specific overload.
+- `SectionName<Tab>` lists the sections of a tab, keyed by its parent `TabName`.
+
+Check a name inline with `satisfies` (TypeScript 4.9 or newer):
+
+```ts
+function onLoad(context: Xrm.Events.EventContext) {
+  const form = context.getFormContext() as Xrm.Ext.Forms.contact.main.Contact.Form;
+  const attribute = 'birthdate' satisfies Xrm.Ext.Forms.contact.main.Contact.AttributeName;
+  const section = 'CONTACT_PREFERENCES' satisfies Xrm.Ext.Forms.contact.main.Contact.SectionName<'DETAILS_TAB'>;
+  return form.getAttribute(attribute).getValue(); // Still the generated date attribute
+}
+```
+
+`'birtdate' satisfies Xrm.Ext.Forms.contact.main.Contact.AttributeName` and `'CUSTOMER_DETAILS_TAB' satisfies Xrm.Ext.Forms.contact.main.Contact.SectionName<'DETAILS_TAB'>` both fail to compile, because the section belongs to a different tab. A plain annotation works on older TypeScript and does not need the `satisfies` operator:
+
+```ts
+const attribute: Xrm.Ext.Forms.contact.main.Contact.AttributeName = 'birthdate';
+```
+
+The aliases list only names that have a generated overload. A duplicate or unnamed tab, section, or control is omitted at its scope, so the SDK fallback keeps working. Checking is opt-in: existing dynamic string and index lookups are unchanged, and there is no runtime cost. The aliases themselves add no syntax newer than the other generated types; only the `satisfies` example needs TypeScript 4.9 or newer. A transpile-only tool such as esbuild or a webpack setup without type checking still needs a separate check such as `tsc --noEmit` to report these errors.
 
 ## Generate typed Web API interfaces
 

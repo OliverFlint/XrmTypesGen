@@ -26,7 +26,8 @@ The snapshot also generates `types/Xrm/Choices.ts`, which exports `choices.conta
 | [Lookup targets](contact.ts) | The parent customer lookup accepts the `account` and `contact` logical names. The same targets type the control's entity methods and the attribute's lookup values. |
 | [Related controls](contact.ts) | Named lookups through `data.entity.attributes` and `attribute.controls`, the subgrid table name, and a named control inside a quick view after its data loads. |
 | [Base collection methods](contact.ts) | Dynamic names, numeric indexes, unfiltered collections, and predicate-based lookups. |
-| [Quick Create form](quick-create.ts) | The separate Quick Create form type, with named attribute and nested control lookups. |
+| [Lookup name types](contact.ts) | Compile-time checks for attribute, control, tab, and tab-scoped section names using inline `satisfies` or a plain annotation, including rejected invalid names. |
+| [Quick Create form](quick-create.ts) | The separate Quick Create form type, with named attribute and nested control lookups, including its name types. |
 | [Web API module](webapi.ts) | Retrieve selected Contact fields, create a contact with a named Choice value, and set or clear a mobile number. The exported functions call `Xrm.WebApi` when invoked in a model-driven app. |
 
 `npm run smoke:pack` compiles these examples against a [synthetic test snapshot](../../test/fixtures/contact-example.snapshot.json) and checks that TypeScript rejects invalid choice values. It runs without live environment metadata.

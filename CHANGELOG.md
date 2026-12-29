@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Generate opt-in name types in each form namespace so consumers can validate known lookup names at compile time. `AttributeName`, `ControlName`, and `TabName` union the names that have a form-specific overload, and `SectionName<Tab>` lists a tab's sections. The aliases mirror the generated overloads, omit duplicate or unnamed entries at their scope, and leave dynamic string and index lookups unchanged. The CLI and PPTB tool share the generator, so no recapture is needed.
+
 ## CLI 2.0.0 and PPTB 1.0.0
 
 ### Added

@@ -18,6 +18,10 @@ function onMobilePhoneChange(context: Xrm.Events.EventContext) {
 }
 
 type ContactForm = Xrm.Ext.Forms.contact.main.Contact.Form;
+type ContactAttributeName = Xrm.Ext.Forms.contact.main.Contact.AttributeName;
+type ContactControlName = Xrm.Ext.Forms.contact.main.Contact.ControlName;
+type ContactTabName = Xrm.Ext.Forms.contact.main.Contact.TabName;
+type ContactSectionName<Tab extends ContactTabName> = Xrm.Ext.Forms.contact.main.Contact.SectionName<Tab>;
 
 function readContactDetails(form: ContactForm) {
   const details = form.ui.tabs.get('DETAILS_TAB');
@@ -67,4 +71,37 @@ function readControlCollections(form: ContactForm, runtimeName: string) {
     tabs: form.ui.tabs.get(),
     visibleTabs: form.ui.tabs.get(tab => tab.getVisible()),
   };
+}
+
+// Check a name inline with `satisfies`. The literal is not widened, so the
+// call still returns the specific generated type.
+function checkContactNames(form: ContactForm, runtimeName: string) {
+  const attribute = 'birthdate' satisfies ContactAttributeName;
+  const control = 'parentcustomerid' satisfies ContactControlName;
+  const tab = 'DETAILS_TAB' satisfies ContactTabName;
+  const section = 'CONTACT_PREFERENCES' satisfies ContactSectionName<'DETAILS_TAB'>;
+
+  return {
+    date: form.getAttribute(attribute).getValue(),
+    customer: form.getControl(control).getAttribute().getValue(),
+    preference: form.ui.tabs.get(tab).sections.get(section).controls.get(runtimeName),
+  };
+}
+
+// The same check with a plain type annotation, which does not require the
+// `satisfies` operator or TypeScript 4.9 and later.
+function annotateContactNames() {
+  const attribute: ContactAttributeName = 'birthdate';
+  const control: ContactControlName = 'subgrid_Entitlement';
+  return { attribute, control };
+}
+
+function assertInvalidContactNamesAreRejected() {
+  // @ts-expect-error "birtdate" is not a captured attribute name.
+  const misspelledAttribute = 'birtdate' satisfies ContactAttributeName;
+  // @ts-expect-error A section of SUMMARY_TAB is not a section of DETAILS_TAB.
+  const wrongSection = 'CUSTOMER_DETAILS_TAB' satisfies ContactSectionName<'DETAILS_TAB'>;
+  // @ts-expect-error A section name is not a tab name.
+  const sectionAsTab = 'CUSTOMER_DETAILS_TAB' satisfies ContactTabName;
+  void [misspelledAttribute, wrongSection, sectionAsTab];
 }

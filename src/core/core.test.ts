@@ -235,6 +235,86 @@ test('uses portable and distinct paths and symbols regardless of discovery order
   assert.equal(serializeSnapshot({ ...snapshot, forms: [...snapshot.forms].reverse() }), serializeSnapshot(snapshot));
 });
 
+function compile(files: { path: string; content: string }[], consumer: string): readonly ts.Diagnostic[] {
+  const inputs = new Map(files.map((file) => [path.resolve(file.path), file.content]));
+  inputs.set(path.resolve('consumer.ts'), consumer);
+  const options: ts.CompilerOptions = {
+    noEmit: true, strict: true, skipLibCheck: false, types: ['xrm'], target: ts.ScriptTarget.ES2022,
+  };
+  const host = ts.createCompilerHost(options);
+  const original = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, language, onError, shouldCreateNewSourceFile) => {
+    const input = inputs.get(path.resolve(name));
+    return input === undefined ? original(name, language, onError, shouldCreateNewSourceFile) :
+      ts.createSourceFile(name, input, language, true);
+  };
+  const program = ts.createProgram([...inputs.keys()], options, host);
+  return ts.getPreEmitDiagnostics(program);
+}
+
+function formatDiagnostics(errors: readonly ts.Diagnostic[]): string {
+  return errors.map((error) => ts.flattenDiagnosticMessageText(error.messageText, '\n')).join('\n');
+}
+
+test('emits opt-in strict name types that compile against the generated overloads', () => {
+  const { files, diagnostics } = planDeclarations(parseSnapshot(fixture));
+  assert.equal(diagnostics.length, 0);
+  const consumer = `
+    type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+    type Expect<T extends true> = T;
+    declare const runtimeName: string;
+    import Main = Xrm.Ext.Forms.contact.main.Contact;
+    const form = null as unknown as Main.Form;
+    const attribute = 'birthdate' satisfies Main.AttributeName;
+    const control = 'subgrid_Entitlement' satisfies Main.ControlName;
+    const tab = 'DETAILS_TAB' satisfies Main.TabName;
+    const section = 'CUSTOMER_DETAILS_TAB' satisfies Main.SectionName<'SUMMARY_TAB'>;
+    const date = form.getAttribute(attribute);
+    type DateValue = Expect<Equal<ReturnType<typeof date.getValue>, Date | null>>;
+    form.getControl(control).refresh();
+    form.ui.tabs.get(tab);
+    form.ui.tabs.get('SUMMARY_TAB').sections.get(section);
+    const byName = form.getAttribute(runtimeName);
+    const byIndex: Xrm.Controls.Control | null = form.getControl(0);
+    // @ts-expect-error Unknown attribute name.
+    const misspelledAttribute = 'birtdate' satisfies Main.AttributeName;
+    // @ts-expect-error Unknown control name.
+    const misspelledControl = 'subgrid_Entitlements' satisfies Main.ControlName;
+    // @ts-expect-error Unknown tab name.
+    const misspelledTab = 'SUMMARY' satisfies Main.TabName;
+    // @ts-expect-error A valid section of a different tab.
+    const wrongSection = 'CUSTOMER_DETAILS_TAB' satisfies Main.SectionName<'DETAILS_TAB'>;
+    // @ts-expect-error A section name is not a tab name.
+    const sectionAsTab = 'CUSTOMER_DETAILS_TAB' satisfies Main.TabName;
+  `;
+  const errors = compile(files, consumer);
+  assert.equal(errors.length, 0, formatDiagnostics(errors));
+});
+
+test('excludes ambiguous and unnamed lookups from strict name types', () => {
+  const snapshot = parseSnapshot(fixture);
+  const main = snapshot.forms[0];
+  main.tabs[1].sections[0].controls.push({ name: 'mobilephone', attribute: 'mobilephone', classId: null });
+  main.tabs.push({ name: 'EMPTY_TAB', sections: [{ name: null, controls: [] }] });
+  const content = planDeclarations(snapshot).files.find((file) => file.path.endsWith('main/Contact.d.ts'))!.content;
+  assert.match(content, /type AttributeName = [^;]*"mobilephone"/);
+  assert.doesNotMatch(content, /type ControlName = [^;]*"mobilephone"/);
+  assert.match(content, /type TabName = [^;]*"EMPTY_TAB"/);
+  assert.match(content, /"EMPTY_TAB": never;/);
+});
+
+test('emits never for strict name types when a form has no named lookups', () => {
+  const snapshot = parseSnapshot(fixture);
+  for (const form of snapshot.forms) {
+    form.tabs = form.tabs.map((tab) => ({
+      name: null, sections: tab.sections.map((section) => ({ name: null, controls: section.controls })),
+    }));
+  }
+  const content = planDeclarations(snapshot).files.find((file) => file.path.endsWith('main/Contact.d.ts'))!.content;
+  assert.match(content, /type TabName = never;/);
+  assert.match(content, /type SectionName<Tab extends TabName> = never;/);
+});
+
 test('rejects unsupported, empty, and inconsistent snapshots', () => {
   const snapshot = parseSnapshot(fixture);
   assert.throws(() => parseSnapshot('not json'), /not valid JSON/);
