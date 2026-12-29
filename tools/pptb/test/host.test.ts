@@ -14,6 +14,28 @@ import { comparisonView, compareSnapshots, displayText, locationPath, parseSnaps
 const connection = { id: 'host-test', url: 'https://test.crm.dynamics.com/', name: 'Sandbox', environment: 'Dev' };
 const selection = { kind: 'entities', names: ['account'] } as const;
 const form = (id: string) => ({ formid: id, type: 2, objecttypecode: 'account', formjson: '{"Tabs":{"$values":[]}}' });
+const formId = (value: unknown) => (value as { formid: string }).formid;
+function quickViewForm(id: string, quickViewId: string, name: string) {
+  const control = {
+    Id: 'quickview',
+    ClassId: '69af7dca-2e3b-4ee7-9201-0da731dd2413',
+    Parameters: { $values: [{ Name: 'QuickForms', Value: `&lt;QuickFormId&gt;{${quickViewId}}&lt;/QuickFormId&gt;` }] },
+  };
+  const formjson = JSON.stringify({
+    Tabs: {
+      $values: [{
+        Columns: {
+          $values: [{
+            Sections: {
+              $values: [{ Rows: { $values: [{ Cells: { $values: [{ Control: control }] } }] } }],
+            },
+          }],
+        },
+      }],
+    },
+  });
+  return { formid: id, type: 2, name, objecttypecode: 'account', formjson };
+}
 const cookie = '<cookie page="1"><formid last="one" /></cookie>';
 const continuation = `<cookie pagenumber="2" pagingcookie="${encodeURIComponent(encodeURIComponent(cookie))}" />`;
 const signal = () => new AbortController().signal;
@@ -351,4 +373,129 @@ test('escapes control and formatting characters so captured metadata cannot alte
   for (const change of view.changes) {
     assert.doesNotMatch(`${change.location}${change.message}${change.before ?? ''}${change.after ?? ''}`, /[\u001b\u202e]/u);
   }
+});
+
+test('parses the explicit All selection without names', () => {
+  assert.deepEqual(parseSelection('all', ''), { kind: 'all' });
+  assert.deepEqual(parseSelection('all', 'ignored'), { kind: 'all' });
+});
+
+test('builds a CLI command for the All scope and safely quotes name patterns', () => {
+  const prefix = 'xrmtypesgen generate --url https://test.crm.dynamics.com --auth azure-cli';
+  assert.equal(buildCliCommand(connection.url, parseSelection('all', '')),
+    `${prefix} --all --out types`);
+  assert.equal(buildCliCommand(connection.url, { kind: 'all' },
+    { types: ['main'], states: ['active'], names: ['Sales*', "O'Brien?"] }),
+  `${prefix} --all --form-type main --form-state active --form-name 'O'\\''Brien?' --form-name 'Sales*' --out types`);
+  assert.equal(buildCliCommand(connection.url, parseSelection('entities', 'account'), { names: ['plain'] }),
+    `${prefix} --entities "account" --form-name plain --out types`);
+});
+
+test('discovers tables and maps numeric form codes in the All scope', async () => {
+  let queried = 0;
+  const host: Host = {
+    getConnection: async () => connection,
+    tableMetadata,
+    query: async fetchXml => {
+      queried += 1;
+      assert.doesNotMatch(fetchXml, /attribute="objecttypecode" operator="in"/);
+      return { value: [{ formid: 'one', type: 2, name: 'Account Main', objecttypecode: 1, formactivationstate: 1, formjson: '{"Tabs":{"$values":[]}}' }] };
+    },
+    tables: async () => ({ value: [
+      { LogicalName: 'account', ObjectTypeCode: 1 },
+      { LogicalName: 'contact', ObjectTypeCode: 2 },
+    ] }),
+    attributes: async table => { assert.equal(table, 'account'); return { value: [] }; },
+  };
+  const result = await collectMetadata(host, connection, parseSelection('all', ''), signal(), progress);
+  assert.equal(queried, 1);
+  assert.deepEqual(result.forms, [
+    { formid: 'one', type: 2, name: 'Account Main', objecttypecode: 'account', formactivationstate: 1, formjson: '{"Tabs":{"$values":[]}}' },
+  ]);
+  assert.deepEqual(Object.keys(result.attributes), ['account']);
+});
+
+test('reads every environment table for the All scope with Web API output', async () => {
+  const read: string[] = [];
+  const host: Host = {
+    getConnection: async () => connection,
+    tableMetadata,
+    query: async () => ({ value: [] }),
+    tables: async () => ({ value: [
+      { LogicalName: 'contact', ObjectTypeCode: 2 },
+      { LogicalName: 'account', ObjectTypeCode: 1 },
+    ] }),
+    attributes: async table => {
+      read.push(table);
+      return { value: [{ LogicalName: 'name', AttributeType: 'String', IsValidForRead: true }] };
+    },
+  };
+  const result = await collectMetadata(host, connection, parseSelection('all', ''), signal(), progress, true);
+  assert.deepEqual(result.forms, []);
+  assert.deepEqual(read, ['account', 'contact']);
+  assert.deepEqual(Object.keys(result.attributes), ['account', 'contact']);
+  assert.match(result.diagnostics.join(' '), /Web API/);
+});
+
+test('applies the form type and activation state filters', async () => {
+  const host: Host = {
+    getConnection: async () => connection,
+    tableMetadata,
+    query: async fetchXml => {
+      assert.match(fetchXml, /attribute="formactivationstate" operator="in"><value>1<\/value>/);
+      return { value: [
+        { formid: 'a', type: 2, name: 'Main', objecttypecode: 'account', formactivationstate: 1, formjson: '{"Tabs":{"$values":[]}}' },
+        { formid: 'b', type: 7, name: 'Quick', objecttypecode: 'account', formactivationstate: 1, formjson: '{"Tabs":{"$values":[]}}' },
+        { formid: 'c', type: 2, name: 'Inactive', objecttypecode: 'account', formactivationstate: 0, formjson: '{"Tabs":{"$values":[]}}' },
+      ] };
+    },
+    attributes: async () => ({ value: [] }),
+  };
+  const result = await collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, false, {
+    types: ['main'], states: ['active'],
+  });
+  assert.deepEqual(result.forms.map(form => formId(form)), ['a']);
+});
+
+test('applies name globs before collecting referenced quick views without filtering them', async () => {
+  const salesQuickView = '11111111-1111-1111-1111-111111111111';
+  const serviceQuickView = '22222222-2222-2222-2222-222222222222';
+  const quickViewQueries: string[] = [];
+  const host: Host = {
+    getConnection: async () => connection,
+    tableMetadata,
+    query: async fetchXml => {
+      if (/attribute="type" operator="eq" value="6"/.test(fetchXml)) {
+        quickViewQueries.push(fetchXml);
+        return { value: [{ formid: salesQuickView, formjson: '{"Tabs":{"$values":[]}}' }] };
+      }
+      return { value: [
+        quickViewForm('a', salesQuickView, 'Sales Form'),
+        quickViewForm('b', serviceQuickView, 'Service Form'),
+      ] };
+    },
+    attributes: async () => ({ value: [] }),
+  };
+  const result = await collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, false, { names: ['sales*'] });
+  assert.deepEqual(result.forms.map(form => formId(form)), ['a']);
+  assert.equal(quickViewQueries.length, 1);
+  assert.match(quickViewQueries[0], new RegExp(salesQuickView));
+  assert.doesNotMatch(quickViewQueries[0], new RegExp(serviceQuickView));
+  assert.equal(result.quickViews.length, 1);
+});
+
+test('errors with guidance when a form filter matches nothing but warns with Web API', async () => {
+  const host: Host = {
+    getConnection: async () => connection,
+    tableMetadata,
+    query: async () => ({ value: [] }),
+    attributes: async () => ({ value: [{ LogicalName: 'name', AttributeType: 'String', IsValidForRead: true }] }),
+  };
+  await assert.rejects(
+    collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, false, { types: ['quickcreate'] }),
+    /form filter matched no/,
+  );
+  const result = await collectMetadata(host, connection, parseSelection('entities', 'account'), signal(), progress, true, { types: ['quickcreate'] });
+  assert.equal(result.forms.length, 0);
+  assert.match(result.diagnostics.join(' '), /Web API/);
 });

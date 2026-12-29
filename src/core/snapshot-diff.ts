@@ -1,3 +1,5 @@
+import { describeFormFilter, formFiltersEqual } from './form-filter';
+import type { FormFilter } from './form-filter';
 import { compare } from './model';
 import type { Attribute, Control, Form, Selection, Snapshot } from './model';
 
@@ -26,6 +28,11 @@ type Table = Snapshot['tables'][number];
 const breaking = 'potentially-breaking';
 const additive = 'additive';
 const info = 'informational';
+
+/** Impact assigned to a member that appears on only one side; capture changes can downgrade it to informational. */
+type PresenceImpact = { added: SnapshotChangeImpact; removed: SnapshotChangeImpact };
+const schemaImpact: PresenceImpact = { added: additive, removed: breaking };
+const informationalImpact: PresenceImpact = { added: info, removed: info };
 
 function keys<K extends Key>(left: Iterable<K>, right: Iterable<K> = []): K[] {
   return [...new Set([...left, ...right])].sort((a, b) =>
@@ -67,6 +74,16 @@ function scopeConfirms(before: Selection, after: Selection, table: string): bool
   return selectionCovers(before, table) && selectionCovers(after, table);
 }
 
+/** A filter that constrains form names or activation states can move a form out of capture on its own. */
+function constrainsNamesOrStates(filter: FormFilter | undefined): boolean {
+  return !!filter && (!!filter.names?.length || !!filter.states?.length);
+}
+
+/** True when a table has at least one Main form, whose presence drives process-field capture. */
+function capturesMainForms(forms: readonly Form[], table: string): boolean {
+  return forms.some(form => form.table === table && form.kind === 'main');
+}
+
 function byKey<T, K>(items: readonly T[], identity: (item: T) => K): Map<K, T> {
   return new Map(items.map(item => [identity(item), item]));
 }
@@ -88,9 +105,10 @@ function property(emit: Emit, code: string, label: string, location: Location,
 }
 
 function presence(emit: Emit, code: string, label: string, location: Location,
-  before: SnapshotDiffValue | undefined, after: SnapshotDiffValue | undefined): void {
-  if (before === undefined) emit(`${code}-added`, additive, location, `${label} was added.`, undefined, after);
-  else emit(`${code}-removed`, breaking, location, `${label} was removed.`, before);
+  before: SnapshotDiffValue | undefined, after: SnapshotDiffValue | undefined,
+  impact: PresenceImpact = schemaImpact): void {
+  if (before === undefined) emit(`${code}-added`, impact.added, location, `${label} was added.`, undefined, after);
+  else emit(`${code}-removed`, impact.removed, location, `${label} was removed.`, before);
 }
 
 function captureChanged<T>(emit: Emit, code: string, label: string, location: Location,
@@ -103,13 +121,14 @@ function captureChanged<T>(emit: Emit, code: string, label: string, location: Lo
 }
 
 function members<K extends Key>(emit: Emit, code: string, label: string, location: Location,
-  before: readonly K[] | undefined, after: readonly K[] | undefined): void {
+  before: readonly K[] | undefined, after: readonly K[] | undefined,
+  impact: PresenceImpact = schemaImpact): void {
   if (captureChanged(emit, code, label, location, before, after, input => keys(input))) return;
   const previous = new Set(before);
   const next = new Set(after);
   for (const key of keys(previous, next)) {
     if (previous.has(key) !== next.has(key)) {
-      presence(emit, code, label, [...location, key], previous.has(key) ? key : undefined, next.has(key) ? key : undefined);
+      presence(emit, code, label, [...location, key], previous.has(key) ? key : undefined, next.has(key) ? key : undefined, impact);
     }
   }
 }
@@ -151,7 +170,8 @@ function compareColumn(emit: Emit, location: Location, before: Attribute, after:
   }
 }
 
-function compareTable(emit: Emit, location: Location, before: Table, after: Table): void {
+function compareTable(emit: Emit, location: Location, before: Table, after: Table,
+  options: { processFieldsInformational?: boolean } = {}): void {
   const previous = byKey(before.attributes, attribute => attribute.name);
   const next = byKey(after.attributes, attribute => attribute.name);
   for (const name of keys(previous.keys(), next.keys())) {
@@ -161,7 +181,10 @@ function compareTable(emit: Emit, location: Location, before: Table, after: Tabl
     if (left && right) compareColumn(emit, at, left, right);
     else presence(emit, 'column', 'Column', at, left?.kind, right?.kind);
   }
-  members(emit, 'process-field', 'Process field', [...location, 'processFields'], before.processFields, after.processFields);
+  // Process fields are captured from the Main forms of a table. When a filter (or scope) leaves
+  // only one snapshot capturing Main forms, a change in process fields reflects capture, not schema.
+  members(emit, 'process-field', 'Process field', [...location, 'processFields'], before.processFields, after.processFields,
+    options.processFieldsInformational ? informationalImpact : schemaImpact);
 }
 
 function multiset<T>(items: readonly T[], describe: (item: T) => SnapshotDiffValue): SnapshotDiffValue[] {
@@ -324,6 +347,14 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): SnapshotDiffRe
   if (scopesDiffer(before.source.selection, after.source.selection)) {
     report.diagnostics.push(`Comparing snapshots with different capture scopes: before ${describeScope(before.source.selection)}; after ${describeScope(after.source.selection)}. Only the shared scope is compared; differences outside it are reported as informational.`);
   }
+  const filtersEqual = formFiltersEqual(before.source.formFilter, after.source.formFilter);
+  if (!filtersEqual) {
+    report.diagnostics.push(`Comparing snapshots with different form filters: before ${describeFormFilter(before.source.formFilter)}; after ${describeFormFilter(after.source.formFilter)}. Only forms captured by both filters are compared; one-sided forms are reported as informational.`);
+  }
+  // Filters that select by name or state, even when identical, can move a form out of capture because a
+  // rename or an activation change alters how a filter matches it; those one-sided forms stay informational.
+  const filterUnconfirmed = !filtersEqual ||
+    constrainsNamesOrStates(before.source.formFilter) || constrainsNamesOrStates(after.source.formFilter);
   const emit: Emit = (code, impact, location, message, left, right) => {
     report.changes.push({ code, impact, location, message,
       ...(left === undefined ? {} : { before: left }), ...(right === undefined ? {} : { after: right }) });
@@ -337,7 +368,11 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): SnapshotDiffRe
     const right = newForms.get(id);
     const describe = (form?: Form) => form && ({ name: form.name, table: form.table, kind: form.kind });
     if (left && right) compareForm(emit, ['forms', id], left, right);
-    else if (scopeConfirms(before.source.selection, after.source.selection, (left ?? right)!.table)) {
+    else if (filterUnconfirmed) {
+      emit('form-filter-unconfirmed', info, ['forms', id],
+        `Form is captured only ${left ? 'before' : 'after'}; the form filter can move a form out of capture without deleting it, so this may reflect the filter rather than a Dataverse change.`,
+        describe(left), describe(right));
+    } else if (scopeConfirms(before.source.selection, after.source.selection, (left ?? right)!.table)) {
       presence(emit, 'form', 'Form', ['forms', id], describe(left), describe(right));
     } else {
       emit('form-scope-unconfirmed', info, ['forms', id],
@@ -353,8 +388,13 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): SnapshotDiffRe
     const left = oldTables.get(name);
     const right = newTables.get(name);
     const at = ['tables', name];
-    if (left && right) compareTable(emit, at, left, right);
-    else if (right && newFormTables.has(name) && scopeConfirms(before.source.selection, after.source.selection, name)) emit('table-added', additive, at,
+    if (left && right) {
+      const processFieldsInformational =
+        capturesMainForms(before.forms, name) !== capturesMainForms(after.forms, name);
+      compareTable(emit, at, left, right, { processFieldsInformational });
+    }
+    else if (right && !filterUnconfirmed && newFormTables.has(name) &&
+      scopeConfirms(before.source.selection, after.source.selection, name)) emit('table-added', additive, at,
       'Table is now captured with a supported form.', undefined, name);
     // --web-api can add tables independently of form capture, and losing the last
     // supported form can remove a table from capture without deleting it in Dataverse.

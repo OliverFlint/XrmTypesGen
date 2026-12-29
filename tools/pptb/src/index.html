@@ -19,6 +19,7 @@
           <select id="scope-type">
             <option value="solution">Solution</option>
             <option value="entities">Tables</option>
+            <option value="all">All supported forms</option>
           </select>
         </div>
         <div>
@@ -28,6 +29,25 @@
           <div id="scope-options" role="group" aria-labelledby="scope-label" hidden></div>
           <ul id="scope-selected" aria-label="Selected items" hidden></ul>
         </div>
+        <fieldset id="form-filter">
+          <legend>Filter forms</legend>
+          <fieldset>
+            <legend>Form type</legend>
+            <label class="inline"><input id="form-type-main" type="checkbox" value="main"> Main</label>
+            <label class="inline"><input id="form-type-quickcreate" type="checkbox" value="quickcreate"> Quick Create</label>
+          </fieldset>
+          <fieldset>
+            <legend>Activation state</legend>
+            <label class="inline"><input id="form-state-active" type="checkbox" value="active"> Active</label>
+            <label class="inline"><input id="form-state-inactive" type="checkbox" value="inactive"> Inactive</label>
+          </fieldset>
+          <div>
+            <label for="form-names">Form names (one glob per line)</label>
+            <textarea id="form-names" rows="3" autocomplete="off" spellcheck="false"
+              aria-describedby="form-names-hint" placeholder="Sales*&#10;Contact?"></textarea>
+            <small id="form-names-hint">Case-insensitive globs: * matches any text, ? matches one character.</small>
+          </div>
+        </fieldset>
         <label><input id="web-api" type="checkbox"> Include typed Web API declarations</label>
         <div class="actions">
           <button id="generate" type="submit" disabled>Generate preview</button>

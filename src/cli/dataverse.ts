@@ -1,6 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Source } from '../core';
-import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../core';
+import type { FormFilter, Source } from '../core';
+import {
+  attributeKind, choiceMetadataTypes, describeFormFilter, formKindValues, formNameMatcher,
+  formStateValues, isFormFilterEmpty, lookupKinds, referencedQuickViewIds,
+} from '../core';
 
 const apiPath = '/api/data/v9.2/';
 const formFields = 'formid,name,type,objecttypecode,formactivationstate,formjson';
@@ -231,13 +234,36 @@ async function createTokenProvider(
   });
 }
 
-function formQuery(additional?: string): string {
-  const supported = '(type eq 2 or type eq 7)';
+function formQuery(formFilter: FormFilter | undefined, additional?: string): string {
+  const conditions: string[] = [];
+  const types = formFilter?.types?.length ? formFilter.types : undefined;
+  conditions.push(types
+    ? `(${types.map(kind => `type eq ${formKindValues[kind]}`).join(' or ')})`
+    : '(type eq 2 or type eq 7)');
+  const states = formFilter?.states;
+  if (states?.length) {
+    conditions.push(`(${states.map(state => `formactivationstate eq ${formStateValues[state]}`).join(' or ')})`);
+  }
+  if (additional) conditions.push(`(${additional})`);
   return resource('systemforms', {
     $select: formFields,
     $orderby: 'formid asc',
-    $filter: additional ? `${supported} and (${additional})` : supported,
+    $filter: conditions.join(' and '),
   });
+}
+
+/**
+ * Apply the name part of a form filter to fetched forms. Type and activation
+ * state are pushed into the OData query, so this only narrows by name. It is
+ * used before reading attribute metadata, referenced Quick Views, and process
+ * stages; the Quick Views themselves are never filtered by name.
+ */
+export function applyFormNameFilter(
+  forms: readonly RecordData[],
+  formFilter: FormFilter | undefined,
+): RecordData[] {
+  const matches = formNameMatcher(formFilter?.names);
+  return forms.filter(form => matches(field(form, 'name')));
 }
 
 async function resolveSolution(client: Dataverse, name: string): Promise<string> {
@@ -251,13 +277,14 @@ async function resolveSolution(client: Dataverse, name: string): Promise<string>
 
 export async function scopedForms(source: Source, client: Dataverse, solutionId?: string): Promise<RecordData[]> {
   const selection = source.selection;
-  if (selection.kind === 'all') return client.list(formQuery());
+  const formFilter = source.formFilter;
+  if (selection.kind === 'all') return client.list(formQuery(formFilter));
   if (selection.kind === 'entities') {
     const forms: RecordData[] = [];
     for (let offset = 0; offset < selection.names.length; offset += 25) {
       const conditions = selection.names.slice(offset, offset + 25)
         .map(name => `objecttypecode eq ${odataString(name)}`);
-      forms.push(...await client.list(formQuery(conditions.join(' or '))));
+      forms.push(...await client.list(formQuery(formFilter, conditions.join(' or '))));
     }
     return forms;
   }
@@ -271,7 +298,7 @@ export async function scopedForms(source: Source, client: Dataverse, solutionId?
   const forms: RecordData[] = [];
   for (let offset = 0; offset < ids.length; offset += 25) {
     const conditions = ids.slice(offset, offset + 25).map(id => `formid eq ${id}`);
-    forms.push(...await client.list(formQuery(conditions.join(' or '))));
+    forms.push(...await client.list(formQuery(formFilter, conditions.join(' or '))));
   }
   return forms;
 }
@@ -310,14 +337,22 @@ export async function loadDataverse(source: Source, credentials: Credentials, si
     if (form.type !== 2 && form.type !== 7) throw new Error(`Dataverse returned an unexpected form kind for ${id}.`);
     formById.set(id, form);
   }
-  const forms = [...formById.values()];
+  const filterApplied = !isFormFilterEmpty(source.formFilter);
+  const forms = applyFormNameFilter([...formById.values()], source.formFilter);
   const formTables = new Set(forms.map(form => field(form, 'objecttypecode')));
   if (source.selection.kind === 'entities') {
     for (const name of source.selection.names) {
       if (!formTables.has(name)) report(`No supported forms were returned for table ${name}.`);
     }
   }
-  if (!forms.length && !webApi) throw new Error('No supported forms were selected.');
+  if (!forms.length) {
+    if (!webApi) {
+      throw new Error(filterApplied
+        ? `No forms matched the form filter (${describeFormFilter(source.formFilter)}). Adjust or remove the form filters.`
+        : 'No supported forms were selected.');
+    }
+    if (filterApplied) report('No forms matched the form filter; continuing with Web API table metadata.');
+  }
   const schemaTables = webApi ? await scopedWebApiTables(source, client, solutionId) : [];
   const names = [...new Set([...formTables, ...schemaTables])].sort();
 

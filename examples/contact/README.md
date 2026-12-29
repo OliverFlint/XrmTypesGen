@@ -26,7 +26,8 @@ The snapshot also generates `types/Xrm/Choices.ts`, which exports `choices.conta
 | [Lookup targets](contact.ts) | The parent customer lookup accepts the `account` and `contact` logical names. The same targets type the control's entity methods and the attribute's lookup values. |
 | [Related controls](contact.ts) | Named lookups through `data.entity.attributes` and `attribute.controls`, the subgrid table name, and a named control inside a quick view after its data loads. |
 | [Base collection methods](contact.ts) | Dynamic names, numeric indexes, unfiltered collections, and predicate-based lookups. |
-| [Quick Create form](quick-create.ts) | The separate Quick Create form type, with named attribute and nested control lookups. |
+| [Lookup name types](contact.ts) | Compile-time checks for attribute, control, tab, and tab-scoped section names using inline `satisfies` or a plain annotation, including rejected invalid names. |
+| [Quick Create form](quick-create.ts) | The separate Quick Create form type, with named attribute and nested control lookups, including its name types. |
 | [Web API module](webapi.ts) | Retrieve selected Contact fields, create a contact with a named Choice value, and set or clear a mobile number. The exported functions call `Xrm.WebApi` when invoked in a model-driven app. |
 
 `npm run smoke:pack` compiles these examples against a [synthetic test snapshot](../../test/fixtures/contact-example.snapshot.json) and checks that TypeScript rejects invalid choice values. It runs without live environment metadata.
@@ -68,4 +69,4 @@ npx xrmtypesgen generate --url https://example.crm.dynamics.com --auth client-se
 
 These commands generate declarations for the Contact Main and Quick Create forms available in that environment. Use a separate output directory for live metadata if you also run the synthetic example. Match your event handlers to the form, control, and column names in your environment.
 
-Replace `--entities contact` with `--solution MySolution` or `--all` to change the scope. Add `--snapshot-out contact.live.snapshot.json` to save live metadata for offline replay. With the same selection and output directory, `--prune` removes stale files owned by that selection.
+Replace `--entities contact` with `--solution MySolution` or `--all` to change the scope. Narrow the selection with repeatable `--form-type`, `--form-state`, and `--form-name` filters; for example, `--form-type main --form-state active --form-name "Sales*"` keeps active Main forms whose name matches the case-insensitive whole-name glob `Sales*`. Add `--snapshot-out contact.live.snapshot.json` to save live metadata for offline replay. With the same selection and output directory, `--prune` removes stale files owned by that selection.

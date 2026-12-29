@@ -128,6 +128,20 @@ function collection(alias: string, item: string, entries: readonly Lookup[]): st
   return [`type ${alias} = {`, ...overloads('get', entries, `${base}['get']`).map((line) => `  ${line}`), `} & ${base};`];
 }
 
+function nameTypes(name: string, values: readonly string[]): string[] {
+  return [values.length ? `type ${name} = ${values.map(literal).join(' | ')};` : `type ${name} = never;`];
+}
+
+function sectionNameTypes(entries: readonly (readonly [string, readonly string[]])[]): string[] {
+  if (!entries.length) return ['type SectionName<Tab extends TabName> = never;'];
+  return [
+    'type SectionName<Tab extends TabName> = {',
+    ...entries.map(([tab, sections]) =>
+      `  ${literal(tab)}: ${sections.length ? sections.map(literal).join(' | ') : 'never'};`),
+    '}[Tab];',
+  ];
+}
+
 function uniqueLookups(entries: readonly Lookup[], describe: (key: string) => void): Lookup[] {
   const duplicates = collidingKeys(entries.map(([key]) => key));
   for (const key of [...duplicates].sort(compare)) describe(key);
@@ -260,6 +274,7 @@ function declaration(
   );
   const allControls = controlLookups(controls, 'form');
   const tabs: Lookup[] = [];
+  const sectionNames = new Map<string, string[]>();
   form.tabs.forEach((tab, tabIndex) => {
     if (tab.name === null) {
       warn(`tab at index ${tabIndex} has no name; no named tab lookup was generated.`);
@@ -281,10 +296,14 @@ function declaration(
       const scope = `tab ${literal(tabName)}, section ${literal(section.name)}`;
       nested.push(...collection(`${alias}_Controls`, 'Xrm.Controls.Control', controlLookups(section.controls, scope)));
     });
-    nested.push(...collection(`${tabAlias}_Sections`, 'Xrm.Controls.Section', uniqueLookups(sections,
-      (key) => warn(`duplicate section ${literal(key)} in tab ${literal(tabName)}; uses the base lookup.`))));
+    const tabSections = uniqueLookups(sections,
+      (key) => warn(`duplicate section ${literal(key)} in tab ${literal(tabName)}; uses the base lookup.`));
+    nested.push(...collection(`${tabAlias}_Sections`, 'Xrm.Controls.Section', tabSections));
+    sectionNames.set(tabName, tabSections.map(([name]) => name));
   });
   const tabLookups = uniqueLookups(tabs, (key) => warn(`duplicate tab ${literal(key)}; uses the base lookup.`));
+  const tabNames = tabLookups.map(([name]) => name);
+  const sectionEntries = tabNames.map((name) => [name, sectionNames.get(name) ?? []] as const);
   const contents = [
     'type Form = {',
     ...overloads('getAttribute', attributes, "Xrm.FormContext['getAttribute']").map((line) => `  ${line}`),
@@ -299,6 +318,10 @@ function declaration(
       [...quickViews].map(([control, type]) => [control.name, type]),
       key => warn(`duplicate quick-view control ${literal(key)}; uses the base lookup.`),
     )),
+    ...nameTypes('AttributeName', attributes.map(([name]) => name)),
+    ...nameTypes('ControlName', allControls.map(([name]) => name)),
+    ...nameTypes('TabName', tabNames),
+    ...sectionNameTypes(sectionEntries),
     ...(hasTypedLookup ? typedLookup : []),
     ...nested,
   ];

@@ -1,3 +1,6 @@
+import { formKinds, formStates, normalizeFormFilter } from './form-filter';
+import type { FormKind, FormState } from './form-filter';
+
 export const configFileName = 'xrmtypesgen.config.json';
 
 export class ConfigError extends Error {}
@@ -18,6 +21,9 @@ export type GenerationConfig = {
   snapshotOut?: string;
   check?: boolean;
   webApi?: boolean;
+  formTypes?: FormKind[];
+  formStates?: FormState[];
+  formNames?: string[];
 };
 
 const allowedProperties = [
@@ -33,6 +39,9 @@ const allowedProperties = [
   'snapshotOut',
   'check',
   'webApi',
+  'formTypes',
+  'formStates',
+  'formNames',
 ] as const;
 
 const allowedPropertySet = new Set<string>(allowedProperties);
@@ -97,6 +106,30 @@ function readBoolean(record: Record<string, unknown>, key: string, source: strin
   return value;
 }
 
+function readEnumArray<T extends string>(
+  record: Record<string, unknown>,
+  key: string,
+  allowed: readonly T[],
+  source: string,
+): T[] | undefined {
+  const value = record[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) ||
+      value.some(entry => typeof entry !== 'string' || !allowed.includes(entry.trim().toLowerCase() as T))) {
+    throw new ConfigError(`Property "${key}" in ${source} must be an array containing only: ${allowed.join(', ')}.`);
+  }
+  return value as T[];
+}
+
+function readStringArray(record: Record<string, unknown>, key: string, source: string): string[] | undefined {
+  const value = record[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some(entry => typeof entry !== 'string' || entry.trim() === '')) {
+    throw new ConfigError(`Property "${key}" in ${source} must be an array of nonempty strings.`);
+  }
+  return value as string[];
+}
+
 export function validateGenerationConfig(value: unknown, source: string): GenerationConfig {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new ConfigError(`${source} must contain a JSON object at the top level.`);
@@ -141,6 +174,15 @@ export function validateGenerationConfig(value: unknown, source: string): Genera
     }
     config.entities = (entities as string[]).map(entity => entity.trim());
   }
+
+  const formFilter = normalizeFormFilter({
+    types: readEnumArray(record, 'formTypes', formKinds, source),
+    states: readEnumArray(record, 'formStates', formStates, source),
+    names: readStringArray(record, 'formNames', source),
+  });
+  if (formFilter?.types) config.formTypes = [...formFilter.types];
+  if (formFilter?.states) config.formStates = [...formFilter.states];
+  if (formFilter?.names) config.formNames = [...formFilter.names];
 
   for (const key of booleanProperties) {
     const value = readBoolean(record, key, source);

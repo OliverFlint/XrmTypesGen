@@ -1,7 +1,7 @@
 /// <reference types="@pptb/types" />
 
-import { ConfigError, normalizeMetadata, planDeclarations, serializeSnapshot } from '../../../src/core';
-import type { GenerationConfig, Snapshot, SnapshotDiffReport } from '../../../src/core';
+import { ConfigError, normalizeFormFilter, normalizeMetadata, planDeclarations, serializeSnapshot } from '../../../src/core';
+import type { FormFilter, FormKind, FormState, GenerationConfig, Selection, Snapshot, SnapshotDiffReport } from '../../../src/core';
 import { declarationArchive } from './archive';
 import { loadConfigText, readScope, saveConfigText, withScope } from './config';
 import type { ToolScope } from './config';
@@ -58,6 +58,16 @@ const panelFiles = element('panel-files');
 const panelCompare = element('compare');
 const previewEmpty = element('preview-empty');
 
+const FORM_TYPE_CHOICES: ReadonlyArray<{ value: FormKind; input: HTMLInputElement }> = [
+  { value: 'main', input: element<HTMLInputElement>('form-type-main') },
+  { value: 'quickcreate', input: element<HTMLInputElement>('form-type-quickcreate') },
+];
+const FORM_STATE_CHOICES: ReadonlyArray<{ value: FormState; input: HTMLInputElement }> = [
+  { value: 'active', input: element<HTMLInputElement>('form-state-active') },
+  { value: 'inactive', input: element<HTMLInputElement>('form-state-inactive') },
+];
+const formNames = element<HTMLTextAreaElement>('form-names');
+
 const toolbox = window.toolboxAPI;
 const dataverse = window.dataverseAPI;
 
@@ -68,6 +78,7 @@ const host: Host = {
   query: fetchXml => dataverse.fetchXmlQuery(fetchXml, 0, {
     Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.fetchxmlpagingcookie,Microsoft.Dynamics.CRM.morerecords"',
   }),
+  tables: () => dataverse.getAllEntitiesMetadata(['LogicalName', 'ObjectTypeCode'], 0),
   attributes: table => dataverse.getEntityRelatedMetadata(table, 'Attributes', [
     'LogicalName', 'AttributeType', 'AttributeTypeName', 'IsValidForRead', 'IsValidForCreate', 'IsValidForUpdate',
   ], 0),
@@ -171,10 +182,11 @@ function updatePreviewVisibility() {
 }
 
 function updateControls() {
-  generate.disabled = !connection || !!activeRun || chosenOptions.size === 0;
+  const hasScope = scopeKind() === 'all' || chosenOptions.size > 0;
+  generate.disabled = !connection || !!activeRun || !hasScope;
   copyCli.disabled = generate.disabled;
   loadConfigButton.disabled = configBusy;
-  saveConfigButton.disabled = configBusy || chosenOptions.size === 0;
+  saveConfigButton.disabled = configBusy || !hasScope;
   cancel.hidden = !activeRun;
 }
 
@@ -274,8 +286,39 @@ function scopeChanged() {
   if (hasOutput) message('Generate a preview for the updated scope.');
 }
 
-const scopeKind = (): LookupKind => scopeType.value === 'solution' ? 'solution' : 'entities';
-const currentScope = () => parseSelection(scopeKind(), [...chosenOptions.keys()].join(','));
+const scopeKind = (): 'solution' | 'entities' | 'all' =>
+  scopeType.value === 'solution' ? 'solution' : scopeType.value === 'all' ? 'all' : 'entities';
+const lookupKind = (): LookupKind => scopeKind() === 'solution' ? 'solution' : 'entities';
+
+function readFormFilter(): FormFilter {
+  return normalizeFormFilter({
+    types: FORM_TYPE_CHOICES.filter(choice => choice.input.checked).map(choice => choice.value),
+    states: FORM_STATE_CHOICES.filter(choice => choice.input.checked).map(choice => choice.value),
+    names: formNames.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+  }) ?? {};
+}
+
+const currentScope = (): { selection: Selection; formFilter: FormFilter } => ({
+  selection: parseSelection(scopeKind(), [...chosenOptions.keys()].join(',')),
+  formFilter: readFormFilter(),
+});
+
+function applyFormFilter(filter: FormFilter): void {
+  for (const choice of FORM_TYPE_CHOICES) choice.input.checked = filter.types?.includes(choice.value) ?? false;
+  for (const choice of FORM_STATE_CHOICES) choice.input.checked = filter.states?.includes(choice.value) ?? false;
+  formNames.value = (filter.names ?? []).join('\n');
+}
+
+function updateScopeMode(): void {
+  const kind = scopeKind();
+  const all = kind === 'all';
+  element('scope-label').textContent = all ? 'All supported forms'
+    : kind === 'solution' ? 'Find a solution' : 'Find tables';
+  if (all) {
+    resetLookup();
+    lookupHint.textContent = 'Generate to read every supported form in the environment.';
+  }
+}
 
 function renderSelected() {
   selectedItems.replaceChildren(...[...chosenOptions.values()].map(option => {
@@ -360,10 +403,14 @@ async function refreshLookup() {
   resetLookup();
   updateControls();
   if (!connection) return;
+  if (scopeKind() === 'all') {
+    lookupHint.textContent = 'Generate to read every supported form in the environment.';
+    return;
+  }
   const selected = connection;
   const run = new AbortController();
   lookupRun = run;
-  const kind = scopeKind();
+  const kind = lookupKind();
   lookupHint.textContent = kind === 'solution' ? 'Loading solutions…' : 'Loading tables…';
   try {
     const options = await loadLookupOptions(kind, {
@@ -394,10 +441,12 @@ async function refreshLookup() {
 
 scopeType.addEventListener('change', () => {
   pendingScope = undefined;
-  element('scope-label').textContent = scopeKind() === 'solution' ? 'Find a solution' : 'Find tables';
-  void refreshLookup();
+  updateScopeMode();
+  if (scopeKind() !== 'all') void refreshLookup();
   scopeChanged();
 });
+for (const choice of [...FORM_TYPE_CHOICES, ...FORM_STATE_CHOICES]) choice.input.addEventListener('change', scopeChanged);
+formNames.addEventListener('input', scopeChanged);
 search.addEventListener('input', renderOptions);
 search.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
 copyCli.addEventListener('click', async () => {
@@ -409,7 +458,8 @@ copyCli.addEventListener('click', async () => {
       throw new Error('The connection changed. Select the scope again before copying.');
     }
     if (copyCli.disabled) return;
-    const command = buildCliCommand(current.url, currentScope());
+    const scope = currentScope();
+    const command = buildCliCommand(current.url, scope.selection, scope.formFilter);
     await toolbox.utils.copyToClipboard(includeWebApi.checked ? `${command} --web-api` : command);
     message('CLI command copied. Sign in with az login if needed.');
   } catch (error) {
@@ -441,12 +491,19 @@ async function loadConfiguration() {
     const scope = readScope(config);
     includeWebApi.checked = scope.webApi;
     scopeType.value = scope.kind;
-    element('scope-label').textContent = scope.kind === 'solution' ? 'Find a solution' : 'Find tables';
-    pendingScope = { scope, source };
+    applyFormFilter(scope.formFilter);
     invalidate();
-    await refreshLookup();
-    if (pendingScope?.scope === scope) {
-      message(`Loaded ${source}. The saved selection will be applied when the lookup loads.`);
+    if (scope.kind === 'all') {
+      pendingScope = undefined;
+      updateScopeMode();
+      message(`Loaded ${source}. All supported forms will be read on generate.`);
+    } else {
+      element('scope-label').textContent = scope.kind === 'solution' ? 'Find a solution' : 'Find tables';
+      pendingScope = { scope, source };
+      await refreshLookup();
+      if (pendingScope?.scope === scope) {
+        message(`Loaded ${source}. The saved selection will be applied when the lookup loads.`);
+      }
     }
   } catch (error) {
     message(error instanceof ConfigError ? error.message
@@ -462,7 +519,7 @@ async function saveConfiguration() {
     message('Open this tool inside Power Platform ToolBox to save a configuration file.', true);
     return;
   }
-  if (configBusy || chosenOptions.size === 0) return;
+  if (configBusy || (scopeKind() !== 'all' && chosenOptions.size === 0)) return;
   configBusy = true;
   updateControls();
   try {
@@ -470,6 +527,7 @@ async function saveConfiguration() {
       kind: scopeKind(),
       names: [...chosenOptions.keys()],
       webApi: includeWebApi.checked,
+      formFilter: readFormFilter(),
     };
     const text = saveConfigText(withScope(loadedConfig, scope));
     const path = await toolbox.fileSystem.saveFile(
@@ -508,7 +566,7 @@ cancel.addEventListener('click', () => {
 
 scopeForm.addEventListener('submit', async event => {
   event.preventDefault();
-  if (!connection || activeRun || chosenOptions.size === 0) return;
+  if (!connection || activeRun || (scopeKind() !== 'all' && chosenOptions.size === 0)) return;
   const selected = connection;
   const webApi = includeWebApi.checked;
   const run = new AbortController();
@@ -519,13 +577,13 @@ scopeForm.addEventListener('submit', async event => {
   const log = ['Reading form metadata…'];
   message(log[0]);
   try {
-    const selection = currentScope();
+    const { selection, formFilter } = currentScope();
     const result = await collectMetadata(host, selected, selection, run.signal, text => {
       if (activeRun === run) {
         log.push(text);
         message(text);
       }
-    }, webApi);
+    }, webApi, formFilter);
     if (activeRun !== run) return;
     const snapshot = normalizeMetadata(result.source, result.forms, result.attributes, result.quickViews, result.stages);
     const plan = planDeclarations(snapshot, { webApi });
