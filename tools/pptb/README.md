@@ -13,12 +13,15 @@ PPTB Desktop 1.2.7 or later is required. [PPTB installation guide](https://docs.
 
 The workspace has two tabs: **Generated files** and **Compare snapshots**. Generation results appear on **Generated files**; snapshot comparison is on its own tab.
 
-1. Choose **Solution** to select one solution or **Tables** to select one or more tables. Search by display name or by the solution unique name or table logical name.
-2. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery. The workspace switches to the **Generated files** tab.
-3. Select **Preview** on a file row to inspect its TypeScript. The **Type** column identifies form declarations, Choice constants, and Web API types. Select **View log** to see generation progress and warnings.
-4. Check the files you want and select **Save selected to folder**. This preserves the generated `Xrm/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all files as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
+1. Choose **Solution** to select one solution, **Tables** to select one or more tables, or **All supported forms** to include every supported form in the environment. Search by display name or by the solution unique name or table logical name.
+2. Use the **form type**, **form state**, and **form name** filter controls to narrow the selected forms. Form names are matched with case-insensitive whole-name globs, such as `Sales*`: `*` matches any sequence, `?` matches exactly one character, and a backslash escapes the next character. Selecting **All** for type or state, or `*` for name, clears that filter.
+3. Select **Generate preview**. If PPTB asks to allow the `Prefer` request header, the tool uses it to request paging annotations for form discovery. The workspace switches to the **Generated files** tab.
+4. Select **Preview** on a file row to inspect its TypeScript. The **Type** column identifies form declarations, Choice constants, and Web API types. Select **View log** to see generation progress and warnings.
+5. Check the files you want and select **Save selected to folder**. This preserves the generated `Xrm/...` directory structure. Folder export checks for existing target files before writing and reports how many files were saved if a write fails. **Save all files as ZIP** exports the whole preview, and **Save snapshot** exports the metadata needed to regenerate it.
 
-Solution scope includes Main and Quick Create forms listed as components of the selected solution. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
+Solution scope includes Main and Quick Create forms listed as components of the selected solution, and **All supported forms** selects every supported form in the environment like the CLI’s `--all`. To use the declarations in a TypeScript project, install `@types/xrm` and include the exported `.d.ts` files in the project’s TypeScript configuration.
+
+The type, state, and name controls apply within whichever scope you selected. The type, state, and name filters combine with each other (ANDed), several name patterns are ORed, and a filter that matches no forms reports an actionable error. The generator records the active filter in the snapshot source, so a replay or comparison stays consistent.
 
 Select **Include typed Web API declarations** to export the optional `Xrm.Ext.WebApi.Client` interface from the full schemas of the selected tables, including tables without supported forms. For a solution, this includes its table components and the tables of its selected forms. When captured choice options have labels, the export includes an importable `Xrm/Choices.ts` module.
 
@@ -26,11 +29,11 @@ Select **Include typed Web API declarations** to export the optional `Xrm.Ext.We
 
 Save the current generation scope and options to an `xrmtypesgen.config.json` file, or load one back, with **Save configuration** and **Load configuration**.
 
-1. Select **Save configuration** to write the current scope and options to `xrmtypesgen.config.json`. The tool saves the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`), and preserves the other fields from a previously loaded file such as `url`, `tenant`, `clientId`, `auth`, `out`, `snapshotIn`, `snapshotOut`, and `check`.
-2. Select **Load configuration** and choose a file. The tool applies its generation scope and Web API setting to the workspace. It uses the connection assigned in PPTB, so it does not use `url`, `tenant`, `clientId`, or `auth`.
+1. Select **Save configuration** to write the current scope and options to `xrmtypesgen.config.json`. The tool saves the generation scope (`solution`, `entities`, or `all`), the form filters (`formTypes`, `formStates`, `formNames`), and the Web API toggle (`webApi`), and preserves the other fields from a previously loaded file such as `url`, `tenant`, `clientId`, `auth`, `out`, `snapshotIn`, `snapshotOut`, and `check`.
+2. Select **Load configuration** and choose a file. The tool applies its generation scope, form filters, and Web API setting to the workspace. It uses the connection assigned in PPTB, so it does not use `url`, `tenant`, `clientId`, or `auth`.
 3. The file uses the same format and shared validation as the CLI's `xrmtypesgen generate`, so one `xrmtypesgen.config.json` can serve both this tool and the CLI. It validates against the same [`xrmtypesgen.config.schema.json`](https://github.com/OliverFlint/XrmTypesGen/blob/main/xrmtypesgen.config.schema.json) JSON Schema, so add `"$schema"` for editor validation; unrecognised fields are rejected exactly as in the CLI.
 
-Loading a configuration that sets `all: true` reports an error, because the PPTB UI cannot apply an `all` scope. Credentials and client secrets cannot be stored in the file, and `prune` stays a CLI-only action.
+The tool can apply an `all: true` scope and the `formTypes`, `formStates`, and `formNames` filters, and it saves them back alongside the other fields. Credentials and client secrets cannot be stored in the file, and `prune` stays a CLI-only action.
 
 ## Compare snapshots
 
@@ -61,13 +64,13 @@ npm install --save-dev xrmtypesgen @types/xrm
 npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
 ```
 
-For live generation, use **Copy CLI command** after selecting a scope. The copied command includes the environment URL and selected solution or tables. It uses `--auth azure-cli` and writes to `types` relative to the terminal’s current directory. Sign in with `az login` and prefix the copied command with `npx` if you installed the CLI as a project dependency. [CLI authentication examples](https://github.com/OliverFlint/XrmTypesGen/tree/main/examples/contact)
+For live generation, use **Copy CLI command** after selecting a scope. The copied command includes the environment URL, the selected solution, tables, or `--all`, and every form type, state, and name filter you applied, for example `--form-type main --form-state active --form-name "Sales*"`. It uses `--auth azure-cli` and writes to `types` relative to the terminal’s current directory. Sign in with `az login` and prefix the copied command with `npx` if you installed the CLI as a project dependency. [CLI authentication examples](https://github.com/OliverFlint/XrmTypesGen/tree/main/examples/contact)
 
 ## What this tool changes
 
 - Reads published form and column metadata through the assigned PPTB connection. Dataverse access is read-only.
 - Writes local declarations, a ZIP archive, or a JSON snapshot when you choose a destination. Snapshots include the Dataverse environment URL and form and column identifiers. Store them with your other environment metadata.
-- Reads the snapshot files you select for comparison and copies the CLI command to your clipboard when requested. The copied command contains the scope and environment URL. The tool sends no telemetry and uses no publisher-controlled service.
+- Reads the snapshot files you select for comparison and copies the CLI command to your clipboard when requested. The copied command contains the scope, form filters, and environment URL. The tool sends no telemetry and uses no publisher-controlled service.
 
 ## Support and source
 
