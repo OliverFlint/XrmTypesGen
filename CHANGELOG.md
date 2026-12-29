@@ -5,6 +5,8 @@
 ### Added
 
 - Generate opt-in name types in each form namespace so consumers can validate known lookup names at compile time. `AttributeName`, `ControlName`, and `TabName` union the names that have a form-specific overload, and `SectionName<Tab>` lists a tab's sections. The aliases mirror the generated overloads, omit duplicate or unnamed entries at their scope, and leave dynamic string and index lookups unchanged. The CLI and PPTB tool share the generator, so no recapture is needed.
+- Filter the forms a generation selects by type, state, and name. Repeat `--form-type <main|quickcreate>`, `--form-state <active|inactive>`, or `--form-name <glob>` on the CLI, or set `formTypes`, `formStates`, and `formNames` in `xrmtypesgen.config.json`. Form names use case-insensitive whole-name globs (`*`, `?`, and backslash escapes), several patterns are ORed, the three filters are ANDed, and they combine with the solution, `--entities`, or `--all` scope. `--form-type all`, `--form-state all`, and `--form-name '*'` clear that filter, and an explicit CLI filter replaces the matching config array. The filter is recorded in the snapshot source (`snapshot.source.formFilter`) so offline replay and comparison stay consistent; a filter that matches no forms is an actionable error, generation warns and continues when `--web-api` is set, and `snapshot diff` reports a filter-only difference on one-sided forms as informational rather than a confirmed change.
+- Add an explicit **All supported forms** scope and form type, state, and name filter controls to the PPTB tool. The tool loads, applies, and saves `formTypes`, `formStates`, and `formNames` in `xrmtypesgen.config.json` and includes the active filter in the copied CLI command.
 
 ## CLI 2.0.0 and PPTB 1.0.0
 

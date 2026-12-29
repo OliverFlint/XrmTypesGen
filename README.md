@@ -32,6 +32,22 @@ Choose one live scope per command:
 
 For a multi-tenant account, sign in to the Dataverse tenant with `az login --tenant` and pass `--tenant` to XrmTypesGen if needed. The [Contact examples](examples/contact) show complete commands for Azure CLI, direct device-code, and CI client-secret authentication. Run `npx xrmtypesgen generate --help` for all options.
 
+### Filter forms
+
+Narrow the forms within the selected scope by type, state, or name. Each filter option is repeatable.
+
+```sh
+npx xrmtypesgen generate --entities contact --form-type main --form-state active --form-name "Sales*"
+```
+
+- `--form-type <main|quickcreate>` keeps only Main or Quick Create forms.
+- `--form-state <active|inactive>` keeps only active or inactive forms.
+- `--form-name <glob>` keeps only forms whose name matches the glob.
+
+Form names are matched with case-insensitive whole-name globs. `*` matches any sequence of characters, `?` matches exactly one character, and a backslash escapes the next character. A pattern without wildcards is an exact case-insensitive match. Repeat an option to accept any of several patterns (the patterns are ORed); the type, state, and name filters combine with each other (ANDed) and apply within whichever of the solution, entities, or all scope you selected.
+
+`--form-type all`, `--form-state all`, and `--form-name '*'` clear that filter. An explicit `--form-type`, `--form-state`, or `--form-name` on the command line replaces the matching array from `xrmtypesgen.config.json` instead of adding to it. The generator records the filter in the snapshot source (`snapshot.source.formFilter`) so offline replay and comparison stay consistent. A filter that matches no forms is an actionable error; with `--web-api`, generation warns and continues.
+
 ## Configure with xrmtypesgen.config.json
 
 Put repeated options in an `xrmtypesgen.config.json` file instead of passing them on every command. The CLI discovers `xrmtypesgen.config.json` in the working directory automatically, and `--config <file>` loads a specific file instead. Add `"$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json"` so editors that understand JSON Schema validate the file and complete the property names. The [example configuration](examples/xrmtypesgen.config.json) uses synthetic placeholder values.
@@ -45,13 +61,16 @@ Put repeated options in an `xrmtypesgen.config.json` file instead of passing the
 | `solution` | string | Select forms in a solution by unique name (`--solution`). |
 | `entities` | string[] | Select forms by table logical names (comma-separated on the command line with `--entities`). |
 | `all` | boolean | Select all supported forms (`--all`). |
+| `formTypes` | `("main" \| "quickcreate")[]` | Keep only Main or Quick Create forms (`--form-type`). |
+| `formStates` | `("active" \| "inactive")[]` | Keep only active or inactive forms (`--form-state`). |
+| `formNames` | string[] | Keep only forms whose name matches a case-insensitive whole-name glob (`--form-name`). |
 | `out` | string | Declarations directory (`--out`). Defaults to `types`. |
 | `snapshotIn` | string | Replay a local snapshot instead of contacting Dataverse (`--snapshot-in`). |
 | `snapshotOut` | string | Also save a live metadata snapshot to a new file (`--snapshot-out`). |
 | `check` | boolean | Exit with code `3` when existing output would change (`--check`). |
 | `webApi` | boolean | Generate opt-in typed `Xrm.WebApi` interfaces (`--web-api`). |
 
-Each property maps to the same command-line option. Precedence is command-line flags, then the configuration file, then the built-in defaults, including Boolean flags such as `--all`, `--check`, and `--web-api`. Existing commands that pass options directly keep working without a configuration file.
+Each property maps to the same command-line option. Precedence is command-line flags, then the configuration file, then the built-in defaults, including Boolean flags such as `--all`, `--check`, and `--web-api`. An explicit `--form-type`, `--form-state`, or `--form-name` on the command line replaces the corresponding `formTypes`, `formStates`, or `formNames` array from the file instead of merging with it. Existing commands that pass options directly keep working without a configuration file.
 
 A configuration file follows the same rules as the command line:
 
@@ -64,7 +83,7 @@ A configuration file holds connection and generation settings, never credentials
 
 `--prune` stays an explicit command-line action and is not a configuration property, because deleting stale declarations is destructive and must be requested for a specific run.
 
-The [PPTB tool](tools/pptb) can load and save the same `xrmtypesgen.config.json`, applying the generation scope (`solution` or `entities`) and the Web API toggle (`webApi`) through its assigned connection and preserving the other fields, so one configuration file can serve both the CLI and the tool.
+The [PPTB tool](tools/pptb) can load and save the same `xrmtypesgen.config.json`, applying the generation scope (`solution`, `entities`, or All supported forms), the form type, state, and name filters (`formTypes`, `formStates`, `formNames`), and the Web API toggle (`webApi`) through its assigned connection and preserving the other fields, so one configuration file can serve both the CLI and the tool.
 
 ### LOCAL example
 
@@ -90,6 +109,31 @@ npx xrmtypesgen generate --check
 
 Command-line flags override the file, so `npx xrmtypesgen generate --out src/types` writes to `src/types` for that run.
 
+### Filter example
+
+Keep the same form filter in the file:
+
+```json
+{
+  "$schema": "./node_modules/xrmtypesgen/xrmtypesgen.config.schema.json",
+  "url": "https://contoso.crm.dynamics.com",
+  "auth": "azure-cli",
+  "entities": ["contact", "account"],
+  "formTypes": ["main"],
+  "formStates": ["active"],
+  "formNames": ["Sales*"],
+  "out": "types"
+}
+```
+
+This selects the same forms as the command line:
+
+```sh
+npx xrmtypesgen generate --entities contact,account --form-type main --form-state active --form-name "Sales*"
+```
+
+The command-line filter replaces the matching array, so adding `--form-type quickcreate` selects Quick Create forms instead of the file's Main forms.
+
 ### CI example
 
 For an automated run, keep the connection settings in the file and inject the client secret from your CI secret store. CI runs non-interactively: use `auth: "client-secret"` with `XRM_CLIENT_SECRET`, because device-code authentication needs an interactive terminal and Azure CLI sign-in needs an existing `az login`.
@@ -113,7 +157,7 @@ XRM_CLIENT_SECRET="$CONTOSO_CLIENT_SECRET" npx xrmtypesgen generate --check
 
 ## Replay a snapshot offline
 
-Export a snapshot from the [PPTB tool](tools/pptb) or add `--snapshot-out forms.snapshot.json` to a live generation command. Replay it from a terminal without signing in to Dataverse.
+Export a snapshot from the [PPTB tool](tools/pptb) or add `--snapshot-out forms.snapshot.json` to a live generation command. Replay it from a terminal without signing in to Dataverse. The snapshot records the active form filter in `source.formFilter`, so a replay regenerates the same selection without repeating the filter options.
 
 ```sh
 npx xrmtypesgen generate --snapshot-in forms.snapshot.json --out types
@@ -131,7 +175,7 @@ npx xrmtypesgen snapshot diff before.json after.json
 npx xrmtypesgen snapshot diff before.json after.json --json --fail-on-breaking
 ```
 
-The two snapshots may use different capture selectors. The diff compares the shared scope and reports a diagnostic when the selectors differ. A form or table that appears on only one side is potentially breaking or additive only when both captures could have included its table; otherwise it is informational, because the difference may only reflect the selection. The order of entity names and other captured collections does not matter. Comparing different environments is allowed with an informational diagnostic.
+The two snapshots may use different capture selectors. The diff compares the shared scope and reports a diagnostic when the selectors differ. A form or table that appears on only one side is potentially breaking or additive only when both captures could have included its table; otherwise it is informational, because the difference may only reflect the selection. A differing form filter is treated the same way: a form present on only one side because of the filter is informational rather than a confirmed addition or removal. The order of entity names and other captured collections does not matter. Comparing different environments is allowed with an informational diagnostic.
 
 The diff matches Main and Quick Create forms by GUID and compares their named tabs, sections, controls (including headers and captured Quick View children), and bound attributes. It also compares captured table columns, column types, numeric Choice values, localized Choice labels, lookup targets, business process fields, and Web API read, create, and update flags.
 
