@@ -7,7 +7,7 @@ import type { GenerationConfig } from '../core/config';
 export { configFileName, ConfigError };
 export type { GenerationConfig };
 
-export type CliValues = Record<string, string | boolean | undefined>;
+export type CliValues = Record<string, string | boolean | string[] | undefined>;
 
 export function discoverConfig(cwd: string): string | undefined {
   const candidate = resolve(cwd, configFileName);
@@ -57,6 +57,16 @@ export function mergeOptions(cli: CliValues, config: GenerationConfig, baseDir: 
 
   if (merged.check === undefined && config.check !== undefined) merged.check = config.check;
   if (merged['web-api'] === undefined && config.webApi !== undefined) merged['web-api'] = config.webApi;
+
+  // An explicit CLI filter array replaces the corresponding config array; the
+  // other filter kinds still fall back to the config.
+  for (const [key, values] of [
+    ['form-type', config.formTypes],
+    ['form-state', config.formStates],
+    ['form-name', config.formNames],
+  ] as const) {
+    if (merged[key] === undefined && values !== undefined) merged[key] = [...values];
+  }
 
   return merged;
 }

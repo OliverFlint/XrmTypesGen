@@ -1,9 +1,12 @@
+import { formKinds, formStates, normalizeFormFilter } from './form-filter';
+import type { FormFilter, FormKind, FormState } from './form-filter';
+
 export type Selection =
   | { kind: 'solution'; name: string }
   | { kind: 'entities'; names: string[] }
   | { kind: 'all' };
 
-export type Source = { environment: string; selection: Selection };
+export type Source = { environment: string; selection: Selection; formFilter?: FormFilter };
 export type Control = {
   name: string;
   attribute: string | null;
@@ -83,6 +86,36 @@ function identifier(value: unknown, path: string): string {
   return id;
 }
 
+function readFormFilter(input: unknown): FormFilter | undefined {
+  const path = 'source.formFilter';
+  const filter = record(input, path);
+  for (const key of Object.keys(filter)) {
+    if (key !== 'types' && key !== 'states' && key !== 'names') invalid(path);
+  }
+  const readEnum = <T extends string>(key: 'types' | 'states', allowed: readonly T[]): T[] | undefined => {
+    const value = filter[key];
+    if (value === undefined) return undefined;
+    return list(value, `${path}.${key}`).map((entry, index) => {
+      if (typeof entry !== 'string' || !(allowed as readonly string[]).includes(entry.trim().toLowerCase())) {
+        return invalid(`${path}.${key}[${index}]`);
+      }
+      return entry as T;
+    });
+  };
+  let names: string[] | undefined;
+  if (filter.names !== undefined) {
+    names = list(filter.names, `${path}.names`).map((entry, index) => {
+      if (typeof entry !== 'string' || !entry.trim()) return invalid(`${path}.names[${index}]`);
+      return entry;
+    });
+  }
+  return normalizeFormFilter({
+    types: readEnum<FormKind>('types', formKinds),
+    states: readEnum<FormState>('states', formStates),
+    names,
+  });
+}
+
 function readSource(input: unknown): Source {
   const source = record(input, 'source');
   let url: URL;
@@ -94,17 +127,20 @@ function readSource(input: unknown): Source {
   if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
     invalid('source.environment');
   }
+  const formFilter = source.formFilter === undefined ? undefined : readFormFilter(source.formFilter);
+  const withFilter = (selection: Selection): Source =>
+    formFilter ? { environment: url.origin, selection, formFilter } : { environment: url.origin, selection };
   const selection = record(source.selection, 'source.selection');
   switch (selection.kind) {
     case 'all':
-      return { environment: url.origin, selection: { kind: 'all' } };
+      return withFilter({ kind: 'all' });
     case 'solution':
-      return { environment: url.origin, selection: { kind: 'solution', name: string(selection.name, 'source.selection.name').trim() } };
+      return withFilter({ kind: 'solution', name: string(selection.name, 'source.selection.name').trim() });
     case 'entities': {
       const names = list(selection.names, 'source.selection.names').map((name) =>
         logicalName(string(name, 'source.selection.names').trim(), 'source.selection.names'));
       if (names.length === 0) invalid('source.selection.names');
-      return { environment: url.origin, selection: { kind: 'entities', names: [...new Set(names)].sort(compare) } };
+      return withFilter({ kind: 'entities', names: [...new Set(names)].sort(compare) });
     }
     default:
       return invalid('source.selection.kind');

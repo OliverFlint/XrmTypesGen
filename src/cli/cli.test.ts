@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Dataverse, scopedForms, scopedWebApiTables } from './dataverse';
+import { Dataverse, applyFormNameFilter, scopedForms, scopedWebApiTables } from './dataverse';
 import { applyOutput } from './output';
 
 const cli = join(__dirname, 'index.js');
@@ -248,4 +248,60 @@ test('Web API discovers solution tables from entity components without querying 
   });
   const names = await scopedWebApiTables({ environment, selection: { kind: 'solution', name: 'Project' } }, client, firstId);
   assert.deepEqual(names, ['sample_table']);
+});
+
+test('form filters push form type and activation state into the OData filter', async () => {
+  const requests: string[] = [];
+  const client = new Dataverse(environment, async () => 'test-token', new AbortController().signal, () => {}, async url => {
+    requests.push(String(url));
+    return Response.json({ value: [] });
+  });
+  await scopedForms({
+    environment,
+    selection: { kind: 'entities', names: ['contact'] },
+    formFilter: { types: ['main'], states: ['active'] },
+  }, client);
+  const filter = new URL(requests[0]).searchParams.get('$filter');
+  assert.equal(filter, `(type eq 2) and (formactivationstate eq 1) and (objecttypecode eq 'contact')`);
+});
+
+test('form name globs filter returned forms while referenced Quick Views stay unfiltered', () => {
+  const forms = [
+    { formid: firstId, name: 'Sales Order', type: 2, objecttypecode: 'contact' },
+    { formid: secondId, name: 'Support', type: 2, objecttypecode: 'contact' },
+  ];
+  assert.deepEqual(
+    applyFormNameFilter(forms, { names: ['sales*'] }).map(form => form.formid),
+    [firstId],
+  );
+  assert.deepEqual(
+    applyFormNameFilter(forms, { types: ['main'] }).map(form => form.formid),
+    [firstId, secondId],
+  );
+});
+
+test('unknown form filter values are rejected before any Dataverse request', async context => {
+  const root = await workspace(context);
+  const invalidType = spawnSync(process.execPath, [
+    cli, 'generate', '--url', environment, '--entities', 'contact', '--form-type', 'bogus',
+  ], { cwd: root, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(invalidType.status, 2);
+  assert.match(invalidType.stderr, /--form-type accepts/);
+
+  const invalidState = spawnSync(process.execPath, [
+    cli, 'generate', '--url', environment, '--entities', 'contact', '--form-state', 'paused',
+  ], { cwd: root, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(invalidState.status, 2);
+  assert.match(invalidState.stderr, /--form-state accepts/);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('live form filters cannot be combined with --snapshot-in', async context => {
+  const root = await workspace(context);
+  await fixture(root, ['Current']);
+  const result = spawnSync(process.execPath, [
+    cli, 'generate', '--snapshot-in', join(root, 'forms.json'), '--form-type', 'main',
+  ], { cwd: root, encoding: 'utf8', timeout: 15_000 });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--snapshot-in cannot be combined/);
 });
