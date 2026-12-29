@@ -1,5 +1,8 @@
-import type { Selection, Source } from '../../../src/core';
-import { attributeKind, choiceMetadataTypes, lookupKinds, referencedQuickViewIds } from '../../../src/core';
+import type { FormFilter, FormKind, Selection, Source } from '../../../src/core';
+import {
+  attributeKind, choiceMetadataTypes, formFilterMatches, formKindValues, formStateValues, isFormFilterEmpty,
+  lookupKinds, normalizeFormFilter, referencedQuickViewIds,
+} from '../../../src/core';
 
 type QueryResult = { value: unknown[] };
 type Connection = { id: string; url: string; name: string; environment: string };
@@ -9,6 +12,7 @@ export interface Host {
   tableMetadata(table: string): Promise<unknown>;
   tableMetadataById?(id: string): Promise<unknown>;
   query(fetchXml: string): Promise<QueryResult>;
+  tables?(): Promise<QueryResult>;
   attributes(table: string): Promise<QueryResult>;
   processStages?(objectTypeCode: number): Promise<QueryResult>;
   choiceOptions?(table: string, attribute: string, metadataType: string): Promise<unknown>;
@@ -18,6 +22,7 @@ export interface Host {
 const PAGE_SIZE = 250;
 const MAX_PAGES = 100;
 const REQUEST_TIMEOUT = 30_000;
+const SUPPORTED_FORM_TYPES = [formKindValues.main, formKindValues.quickcreate];
 
 export const environmentOrigin = (value: string) => {
   const url = new URL(value);
@@ -31,7 +36,8 @@ const xml = (value: string) => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
 })[character]!);
 
-export function parseSelection(kind: 'solution' | 'entities', value: string): Exclude<Selection, { kind: 'all' }> {
+export function parseSelection(kind: 'solution' | 'entities' | 'all', value: string): Selection {
+  if (kind === 'all') return { kind: 'all' };
   const names = value.split(',').map(name => name.trim()).filter(Boolean);
   if (!names.length || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
     throw new Error('Enter valid Dataverse unique or logical names, using letters, numbers and underscores.');
@@ -43,21 +49,51 @@ export function parseSelection(kind: 'solution' | 'entities', value: string): Ex
   return { kind, names: [...new Set(names.map(name => name.toLowerCase()))].sort() };
 }
 
-export function buildCliCommand(url: string, selection: ReturnType<typeof parseSelection>): string {
+// Quotes a shell token for the documented POSIX shell. Safe tokens are left
+// bare; anything else is wrapped in single quotes, escaping embedded quotes.
+function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export function buildCliCommand(url: string, selection: Selection, formFilter?: FormFilter): string {
   const environment = environmentOrigin(url);
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(environment)) {
     throw new Error('The assigned connection URL cannot be used in a CLI command.');
   }
-  const option = selection.kind === 'solution' ? '--solution' : '--entities';
-  const names = selection.kind === 'solution' ? [selection.name] : selection.names;
-  if (names.length === 0 || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
-    throw new Error('Select a valid solution or table scope.');
+  const options: string[] = ['xrmtypesgen generate --url', environment, '--auth azure-cli'];
+  if (selection.kind === 'all') {
+    options.push('--all');
+  } else {
+    const option = selection.kind === 'solution' ? '--solution' : '--entities';
+    const names = selection.kind === 'solution' ? [selection.name] : selection.names;
+    if (names.length === 0 || names.some(name => !/^[a-z][a-z0-9_]*$/i.test(name))) {
+      throw new Error('Select a valid solution or table scope.');
+    }
+    options.push(option, `"${names.join(',')}"`);
   }
-  return `xrmtypesgen generate --url ${environment} --auth azure-cli ${option} "${names.join(',')}" --out types`;
+  const filter = formFilter ? normalizeFormFilter(formFilter) : undefined;
+  for (const type of filter?.types ?? []) options.push('--form-type', type);
+  for (const state of filter?.states ?? []) options.push('--form-state', state);
+  for (const name of filter?.names ?? []) options.push('--form-name', shellQuote(name));
+  options.push('--out', 'types');
+  return options.join(' ');
 }
 
 const property = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+
+// Maps a raw systemform row to the shared filter identity. Name globs are
+// applied client-side because FetchXML cannot express the documented globs.
+function formMatchesFilter(form: unknown, filter: FormFilter): boolean {
+  const type = property(form, 'type');
+  if (type !== 2 && type !== 7) return false;
+  const kind: FormKind = type === 2 ? 'main' : 'quickcreate';
+  const activation = property(form, 'formactivationstate');
+  const state = typeof activation === 'number' ? activation : -1;
+  const name = property(form, 'name');
+  return formFilterMatches(filter, { kind, state, name: typeof name === 'string' ? name : '' });
+}
 
 function items(result: unknown): unknown[] {
   const rows = property(result, 'value');
@@ -135,12 +171,14 @@ function retryDelay(error: unknown, attempt: number): number | undefined {
 export async function collectMetadata(
   host: Host,
   connection: Connection,
-  selection: Exclude<Selection, { kind: 'all' }>,
+  selection: Selection,
   signal: AbortSignal,
   progress: (message: string) => void,
   webApi = false,
+  formFilter?: FormFilter,
 ) {
   const environment = environmentOrigin(connection.url);
+  const filter = formFilter && !isFormFilterEmpty(formFilter) ? normalizeFormFilter(formFilter) : undefined;
   const assertConnection = async () => {
     signal.throwIfAborted();
     const current = await withDeadline(() => host.getConnection(), signal);
@@ -179,6 +217,7 @@ export async function collectMetadata(
   let solutionJoin = '';
   let solutionId: string | undefined;
   const tablesByCode = new Map<number, string>();
+  const allTables = new Set<string>();
   if (selection.kind === 'solution') {
     const result = await checked(() => host.query(
       `<fetch top="2"><entity name="solution"><attribute name="solutionid"/><filter><condition attribute="uniquename" operator="eq" value="${xml(selection.name)}"/></filter></entity></fetch>`,
@@ -191,7 +230,7 @@ export async function collectMetadata(
     }
     solutionJoin = `<link-entity name="solutioncomponent" from="objectid" to="formid" link-type="exists"><filter><condition attribute="componenttype" operator="eq" value="60"/><condition attribute="solutionid" operator="eq" value="${xml(id)}"/></filter></link-entity>`;
     solutionId = id;
-  } else {
+  } else if (selection.kind === 'entities') {
     for (const table of selection.names) {
       progress(`Resolving table ${table}…`);
       const code = await objectTypeCode(table);
@@ -202,16 +241,36 @@ export async function collectMetadata(
     }
     // FetchXML filters EntityName fields using the environment's numeric entity codes.
     scopeFilter = `<condition attribute="objecttypecode" operator="in">${[...tablesByCode.keys()].map(code => `<value>${code}</value>`).join('')}</condition>`;
+  } else {
+    // All scope discovers tables directly from the environment, matching the CLI
+    // --all behaviour, and uses their numeric codes to resolve form object types.
+    const listTables = host.tables?.bind(host);
+    if (!listTables) throw new Error('The host cannot list all tables for the All scope.');
+    progress('Discovering all tables…');
+    for (const row of items(await checked(() => listTables()))) {
+      const name = property(row, 'LogicalName');
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/i.test(name)) continue;
+      allTables.add(name);
+      const code = property(row, 'ObjectTypeCode');
+      if (typeof code === 'number' && Number.isInteger(code)) tablesByCode.set(code, name);
+    }
   }
 
-  const forms: unknown[] = [];
+  // Type and activation state narrow the query server-side; name globs cannot be
+  // expressed in FetchXML and are applied client-side after paging.
+  const typeValues = filter?.types?.length ? filter.types.map(kind => formKindValues[kind]) : SUPPORTED_FORM_TYPES;
+  const typeFilter = `<condition attribute="type" operator="in">${typeValues.map(value => `<value>${value}</value>`).join('')}</condition>`;
+  const stateFilter = filter?.states?.length
+    ? `<condition attribute="formactivationstate" operator="in">${filter.states.map(state => `<value>${formStateValues[state]}</value>`).join('')}</condition>`
+    : '';
+  const rawForms: unknown[] = [];
   const seen = new Set<string>();
   let cookie = '';
   for (let page = 1; ; page++) {
     if (page > MAX_PAGES) throw new Error(`The selection exceeded ${MAX_PAGES} form pages. Choose a smaller scope.`);
     progress(`Reading forms, page ${page}…`);
     const result = await checked(() => host.query(
-      `<fetch count="${PAGE_SIZE}" page="${page}"${cookie ? ` paging-cookie="${xml(cookie)}"` : ''}><entity name="systemform"><attribute name="formid"/><attribute name="formjson"/><attribute name="name"/><attribute name="objecttypecode"/><attribute name="type"/><order attribute="formid"/><filter><condition attribute="type" operator="in"><value>2</value><value>7</value></condition>${scopeFilter}</filter>${solutionJoin}</entity></fetch>`,
+      `<fetch count="${PAGE_SIZE}" page="${page}"${cookie ? ` paging-cookie="${xml(cookie)}"` : ''}><entity name="systemform"><attribute name="formid"/><attribute name="formjson"/><attribute name="name"/><attribute name="objecttypecode"/><attribute name="type"/><attribute name="formactivationstate"/><order attribute="formid"/><filter>${typeFilter}${stateFilter}${scopeFilter}</filter>${solutionJoin}</entity></fetch>`,
     ));
     const pageItems = items(result);
     if (pageItems.length > PAGE_SIZE) throw new Error('PPTB did not respect the requested Dataverse page size.');
@@ -221,7 +280,7 @@ export async function collectMetadata(
       seen.add(id.toLowerCase());
       const code = property(form, 'objecttypecode');
       const table = typeof code === 'number' ? tablesByCode.get(code) : undefined;
-      forms.push(table ? { ...(form as Record<string, unknown>), objecttypecode: table } : form);
+      rawForms.push(table ? { ...(form as Record<string, unknown>), objecttypecode: table } : form);
     }
     const more = property(result, '@Microsoft.Dynamics.CRM.morerecords');
     const continuation = property(result, '@Microsoft.Dynamics.CRM.fetchxmlpagingcookie');
@@ -241,7 +300,17 @@ export async function collectMetadata(
     }
     break;
   }
-  if (!forms.length && !webApi) throw new Error('No Main or Quick Create forms were found for this selection.');
+  // Name globs cannot be expressed in FetchXML, so the filter is applied before
+  // reading columns, referenced Quick Views, or process stages.
+  const forms = filter ? rawForms.filter(form => formMatchesFilter(form, filter)) : rawForms;
+  const diagnostics: string[] = [];
+  if (!forms.length) {
+    const guidance = filter
+      ? 'The form filter matched no Main or Quick Create forms. Widen the form type, state, or name filter or choose a different scope.'
+      : 'No Main or Quick Create forms were found for this selection.';
+    if (!webApi) throw new Error(`${guidance} Enable Web API generation to emit table schemas without forms.`);
+    diagnostics.push(`${guidance} Continuing with Web API table metadata only.`);
+  }
 
   const tables = new Set<string>();
   for (const form of forms) {
@@ -254,6 +323,9 @@ export async function collectMetadata(
   const formTables = new Set(tables);
   if (webApi && selection.kind === 'entities') {
     for (const name of selection.names) tables.add(name);
+  }
+  if (webApi && selection.kind === 'all') {
+    for (const name of allTables) tables.add(name);
   }
   if (webApi && solutionId) {
     const tableById = host.tableMetadataById?.bind(host);
@@ -315,7 +387,7 @@ export async function collectMetadata(
     }
     attributes[table] = enriched;
   }
-  const source: Source = { environment, selection };
+  const source: Source = { environment, selection, ...(filter ? { formFilter: filter } : {}) };
   const ids = referencedQuickViewIds(forms);
   const quickViews: unknown[] = [];
   for (let offset = 0; offset < ids.length; offset += 25) {
@@ -325,9 +397,11 @@ export async function collectMetadata(
     ));
     quickViews.push(...items(result));
   }
-  const diagnostics = selection.kind === 'entities' ? selection.names
-    .filter(table => !formTables.has(table))
-    .map(table => `No Main or Quick Create forms were found for ${table}.`) : [];
+  if (selection.kind === 'entities') {
+    for (const table of selection.names) {
+      if (!formTables.has(table)) diagnostics.push(`No Main or Quick Create forms were found for ${table}.`);
+    }
+  }
   const stages: unknown[] = [];
   const processStages = host.processStages?.bind(host);
   if (processStages) {
