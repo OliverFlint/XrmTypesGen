@@ -82,6 +82,10 @@ function parseManifest(buffer: Buffer): Manifest {
   return value as Manifest;
 }
 
+// Ownership is deliberately keyed by environment and base selection only, excluding source.formFilter,
+// so the current manifest key is preserved and unfiltered output is not invalidated. Narrowing a filter
+// simply leaves fewer planned files, which surface the dropped declarations as stale; only --prune,
+// under the existing ownership and edit checks, actually deletes them.
 function sourceKey(source: Source): string {
   const selection = source.selection;
   switch (selection.kind) {

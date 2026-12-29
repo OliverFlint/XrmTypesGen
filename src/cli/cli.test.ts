@@ -305,3 +305,25 @@ test('live form filters cannot be combined with --snapshot-in', async context =>
   assert.equal(result.status, 2);
   assert.match(result.stderr, /--snapshot-in cannot be combined/);
 });
+
+test('narrowing the form filter keeps ownership and only --prune removes stale declarations', async context => {
+  const root = await workspace(context);
+  const base = { environment, selection: { kind: 'entities' as const, names: ['contact'] } };
+  const files = [
+    { path: currentPath, formId: firstId, symbol: 'Current', content: '// current' },
+    { path: oldPath, formId: secondId, symbol: 'Old', content: '// old' },
+  ];
+  await applyOutput(root, files, base, { check: false, prune: false });
+
+  // A narrowed filter over the same environment and base selection owns the same output directory,
+  // so the dropped form surfaces as a stale declaration rather than a manifest ownership error.
+  const filtered = { ...base, formFilter: { names: ['Current'] } };
+  const narrowed = [files[0]];
+  const kept = await applyOutput(root, narrowed, filtered, { check: false, prune: false });
+  assert.deepEqual(kept.stale, [oldPath]);
+  assert.equal(await readFile(join(root, oldPath), 'utf8'), '// old');
+
+  const pruned = await applyOutput(root, narrowed, filtered, { check: false, prune: true });
+  assert.deepEqual(pruned.stale, []);
+  await assert.rejects(access(join(root, oldPath)), { code: 'ENOENT' });
+});
