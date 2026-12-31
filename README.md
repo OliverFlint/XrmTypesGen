@@ -80,15 +80,27 @@ The interface covers supported scalar columns and uses Dataverse read, create, a
 
 With `--web-api`, import the optional query helper to check column names and narrow results to the selected properties.
 
+Use the helper online with `Xrm.WebApi.online`. The default `Xrm.WebApi` can route requests to mobile offline. The helper always sends an OData `$select`, and [mobile offline collection queries](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-webapi/retrievemultiplerecords#unsupported-attribute-types-for-odata-query-options-in-mobile-offline) do not support some selectable columns, such as multi-select choices.
+
 ```ts
 import { createQueryClient } from './types/Xrm/WebApiQuery';
 
-const query = createQueryClient(Xrm.WebApi);
+const query = createQueryClient(Xrm.WebApi.online);
 const contact = await query.retrieveRecord('contact', id, { select: ['firstname'] });
 const page = await query.retrieveMultipleRecords('contact', { select: ['lastname'] }, 25);
 ```
 
 Here `contact.firstname` and `page.entities[0].lastname` retain their generated nullability and optionality. Reading `contact.lastname` is a compile error. The helper builds the OData string and delegates to the SDK. It requires a non-empty selection. Existing string queries on `Xrm.Ext.WebApi.Client` work unchanged.
+
+Repeating the helper call returns the first page again. To fetch the next page, pass the query string from `nextLink` to the online SDK unchanged, keeping the same page size.
+
+```ts
+if (page.nextLink) {
+  const options = new URL(page.nextLink).search;
+  const nextPage = await Xrm.WebApi.online.retrieveMultipleRecords('contact', options, 25);
+  console.log(nextPage.entities);
+}
+```
 
 ## Recover interrupted generation
 
