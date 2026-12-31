@@ -30,10 +30,10 @@ try {
   assert(!fs.existsSync(path.join(workspace, 'types/Xrm/WebApiQuery.ts')));
   cli('generate', '--snapshot-in', 'forms.json', '--web-api');
   cli('generate', '--snapshot-in', 'forms.json', '--web-api', '--check');
-  const ts = require('typescript');
+  const { transpileModule, ModuleKind, ScriptTarget } = require('typescript');
   const source = fs.readFileSync(path.join(workspace, 'types/Xrm/WebApiQuery.ts'), 'utf8');
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  const compiled = transpileModule(source, {
+    compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
   });
   const modulePath = path.join(workspace, 'query.cjs');
   fs.writeFileSync(modulePath, compiled.outputText);
