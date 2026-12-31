@@ -264,6 +264,32 @@ Web API generation reads the full column metadata for the selected tables, inclu
 
 The interface covers supported scalar columns and uses Dataverse read, create, and update metadata. Retrieved properties are optional because the result depends on the request's projection. Lookup IDs are available on reads. Use the base API for relationship writes and expanded records.
 
+### Select columns with inferred results
+
+With `--web-api`, import the optional query helper to check column names and narrow results to the selected properties.
+
+Use the helper online with `Xrm.WebApi.online`. The default `Xrm.WebApi` can route requests to mobile offline. The helper always sends an OData `$select`, and [mobile offline collection queries](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-webapi/retrievemultiplerecords#unsupported-attribute-types-for-odata-query-options-in-mobile-offline) do not support some selectable columns, such as multi-select choices.
+
+```ts
+import { createQueryClient } from './types/Xrm/WebApiQuery';
+
+const query = createQueryClient(Xrm.WebApi.online);
+const contact = await query.retrieveRecord('contact', id, { select: ['firstname'] });
+const page = await query.retrieveMultipleRecords('contact', { select: ['lastname'] }, 25);
+```
+
+Here `contact.firstname` and `page.entities[0].lastname` retain their generated nullability and optionality. Reading `contact.lastname` is a compile error. The helper builds the OData string and delegates to the SDK. It requires a non-empty selection. Existing string queries on `Xrm.Ext.WebApi.Client` work unchanged.
+
+Repeating the helper call returns the first page again. To fetch the next page, pass the query string from `nextLink` to the online SDK unchanged, keeping the same page size.
+
+```ts
+if (page.nextLink) {
+  const options = new URL(page.nextLink).search;
+  const nextPage = await Xrm.WebApi.online.retrieveMultipleRecords('contact', options, 25);
+  console.log(nextPage.entities);
+}
+```
+
 ## Recover interrupted generation
 
 If the CLI reports an interrupted transaction, confirm no generator process is still using the output directory. Keep a copy of the directory and inspect `.xrmtypesgen-transaction.json`. Each entry lists the old and intended SHA-256 hashes and the backup path for a file that existed before generation.

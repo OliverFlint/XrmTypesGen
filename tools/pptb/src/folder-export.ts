@@ -15,7 +15,7 @@ export async function saveDeclarationsToFolder(
   const targets = files.map(file => {
     const parts = file.path.split('/');
     const key = file.path.normalize('NFC').toLowerCase();
-    const shared = file.path === 'Xrm/Choices.ts' || file.path === 'Xrm/WebApi.d.ts';
+    const shared = file.path === 'Xrm/Choices.ts' || file.path === 'Xrm/WebApi.d.ts' || file.path === 'Xrm/WebApiQuery.ts';
     const form = parts.length === 5 && parts[0] === 'Xrm' && parts[1] === 'Forms' && file.path.endsWith('.d.ts');
     if ((!shared && !form) ||
         parts.some(part => !part || /[. ]$|[\\:<>"|?*\x00-\x1f]/.test(part)) || paths.has(key)) {
